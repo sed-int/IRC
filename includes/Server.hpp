@@ -17,13 +17,14 @@
 #include "FixedBufferArray.hpp"
 class UserRepository;
 class ChatService;
+class CommandDispatcher;
 class OutgoingMessageQueue;
 
 class Server
 {
 	public:
 		Server(int port, UserRepository& users, ChatService& chat,
-                   OutgoingMessageQueue& output);
+                   CommandDispatcher& commands, OutgoingMessageQueue& output);
 		~Server(void);
 		void			RunServer(const volatile sig_atomic_t& stopRequested);
 		void			CloseClientConnection(int clientFd);
@@ -51,6 +52,7 @@ class Server
 
 		UserRepository& mUsers;
 		ChatService& mChat;
+		CommandDispatcher& mCommands;
 		OutgoingMessageQueue& mOutput;
 
 		int								mServerFd;

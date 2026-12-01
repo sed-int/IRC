@@ -11,8 +11,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
-#include "Command.hpp"
-#include "CommandContext.hpp"
+#include "CommandDispatcher.hpp"
 #include "ChatService.hpp"
 #include "OutgoingMessageQueue.hpp"
 #include <cerrno>
@@ -44,8 +43,8 @@ namespace
 #endif
 
 Server::Server(int port, UserRepository& users, ChatService& chat,
-               OutgoingMessageQueue& output)
-    : mUsers(users), mChat(chat), mOutput(output),
+               CommandDispatcher& commands, OutgoingMessageQueue& output)
+    : mUsers(users), mChat(chat), mCommands(commands), mOutput(output),
       mServerFd(-1), mKq(-1)
 {
 	FileContainer	FC;
@@ -269,8 +268,7 @@ void	Server::executeCommand(int userId, std::string message)
 
 	if (parsingSuccess)
 	{
-		CommandContext context(mChat, *this);
-        Command::ExecuteCommand(parser, context);
+		mCommands.Dispatch(parser);
 	}
 }
 
