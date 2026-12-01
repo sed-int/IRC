@@ -5,3 +5,6 @@ compile_flags.txt
 **/*.dSYM/
 *.o
 *.a
+
+*.d
+/ircserv
