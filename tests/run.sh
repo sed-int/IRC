@@ -10,6 +10,9 @@ repositories="srcs/Repository/InMemoryUserRepository.cpp srcs/Repository/InMemor
 $compiler $flags -Iincludes tests/core_test.cpp $repositories \
     srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp -o "$build_dir/core"
 "$build_dir/core"
+$compiler $flags -Iincludes tests/dispatcher_test.cpp srcs/Command/CommandDispatcher.cpp \
+    srcs/Server/Message/Message.cpp -o "$build_dir/dispatcher"
+"$build_dir/dispatcher"
 $compiler $flags -Iincludes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
     srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp -o "$build_dir/sender"
 "$build_dir/sender"
