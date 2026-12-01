@@ -213,3 +213,12 @@ documents/                   과제 명세 및 평가 문서
 사용자 정보는 `UserRepository`, 채널 정보와 참여 관계는 `ChannelRepository`에서 관리합니다. 각 채널은 `map<userId, ChannelMember>`에 참여자와 운영자 권한을 함께 저장하며, 사용자 객체에는 별도의 채널 목록을 두지 않습니다.
 
 과제 요구사항은 [한국어 명세](documents/ko.subject.pdf)와 [영어 명세](documents/en.subject.pdf)에서 확인할 수 있습니다.
+
+## TODO
+
+- [ ] 파서 계층 분리 및 추상화 — IRC 메시지 파싱과 명령별 인자 해석의 책임 정리
+- [ ] Linux epoll 지원 — 이벤트 처리 인터페이스를 도입하고 kqueue/epoll 구현 분리
+- [ ] 채널 영속화 — 채널 설정·토픽 등 재시작 후 복원할 데이터와 저장 방식 정의
+- [ ] 컨테이너 이미지 제공 — Linux 지원 후 Dockerfile 및 실행 가이드 추가
+- [ ] IRC 명령 및 응답 메시지 확장 — 미지원 명령과 누락된 오류 응답 추가
+- [ ] Makefile 개선 및 테스트용 CLI 클라이언트 제공 — `make client`로 대화형 콘솔을 실행해 서버에 접속하고, 입력한 IRC 명령을 전송하며 서버 응답을 실시간으로 확인
