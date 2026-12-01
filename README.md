@@ -163,17 +163,53 @@ KICK #general bob :Please follow the rules
 
 모드를 해제할 때는 `+` 대신 `-`를 사용합니다. 비밀번호가 있는 채널은 `JOIN #general channelpass`로 입장합니다.
 
+## 명령 실행 흐름
+
+서버 시작 시 [main.cpp](srcs/main.cpp)에서 Repository, MessageSender, ChatService와 명령 객체를 생성하고 의존성을 연결합니다. `commands.Register("JOIN", join)`처럼 명령 이름과 객체를 등록한 뒤 `server.RunServer()`로 이벤트 루프를 시작합니다. 등록 시에는 명령을 실행하지 않습니다.
+
+클라이언트가 `JOIN #general\r\n`을 보내면 다음 순서로 처리됩니다.
+
+```text
+Server::waitEvent()                  읽기 이벤트 수신
+  → Server::handleRead()             소켓 데이터를 버퍼에 누적하고 CRLF 단위로 분리
+  → Server::executeCommand()         소켓에 연결된 사용자 ID와 메시지 전달
+  → Message::ParseMessage()          명령 이름·인자·trailing 파싱
+  → CommandDispatcher::Dispatch()    "JOIN"에 등록된 ICommand 객체 조회
+  → JoinCommand::Execute()           가상 함수 호출로 명령 실행
+  → ChatService::Join()              입장 조건 확인, 채널 참여 및 알림 처리
+```
+
+**명령 객체를 실제 호출하는 지점은 [CommandDispatcher.cpp](srcs/Command/CommandDispatcher.cpp)의 `it->second->Execute(message)`입니다.** `ICommand*`가 가리키는 객체에 따라 `JoinCommand`, `PrivmsgCommand` 등의 `Execute()`가 호출됩니다. 등록되지 않은 명령은 `Dispatch()`가 `false`를 반환하며, 현재 서버는 별도의 오류 응답을 보내지 않습니다.
+
+[JoinCommand](srcs/Command/JOIN/JOIN.cpp)는 메시지에서 사용자 ID와 인자를 꺼내 `ChatService`에 전달합니다. 서비스는 주입받은 `UserRepository`와 `ChannelRepository`로 상태를 조회·변경하고, `MessageSender`로 응답을 보냅니다.
+
+```text
+ChatService
+  → MessageSender::SendToUser() / SendToUsers()
+  → SocketMessageSender             사용자 ID를 소켓 FD로 찾고 CRLF 추가
+  → OutgoingMessageQueue            송신 버퍼에 저장하고 쓰기 이벤트 등록 예약
+  → Server::waitEvent()              kevent()에 변경 사항을 반영하고 쓰기 이벤트 수신
+  → Server::handleWrite()            소켓에 실제 전송, 남은 데이터는 버퍼에 유지
+```
+
+`MessageSender`의 성공은 송신 큐에 추가됐다는 의미이며, 실제 전송은 이벤트 루프에서 수행합니다. 현재 공통 메시지 파싱은 [Message::ParseMessage()](srcs/Server/Message/Message.cpp)가, `JOIN`의 채널 목록 분리나 `MODE`의 옵션 해석 같은 명령별 인자 처리는 `ChatService`가 담당합니다.
+
 ## 프로젝트 구조
 
 ```text
-includes/          공용 헤더, 응답·오류 코드 및 상수
-srcs/main.cpp      실행 인자 처리 및 명령어 등록
-srcs/Server/       소켓, 이벤트 루프, 버퍼 및 메시지 파싱
-srcs/Command/      IRC 명령어별 처리 로직
-srcs/UserDB/       사용자 정보 관리
-srcs/ChannelDB/    채널과 참여자 관리
-srcs/IndexManager/ 식별자 관리
-documents/         과제 명세 및 평가 문서
+includes/                    Repository·MessageSender·ICommand 인터페이스 및 공용 헤더
+srcs/
+  main.cpp                   객체 생성, 의존성 연결, 명령 등록 및 서버 시작
+  Repository/                공개 인터페이스 뒤에 숨긴 메모리 저장소 구현체
+  Service/                   ChatService의 IRC 동작 규칙·상태 변경·응답 생성
+  Command/                   CommandDispatcher와 명령별 ICommand 구현체
+  Server/                    소켓, kqueue 이벤트 루프, 송신 큐 및 SocketMessageSender
+    Message/                 IRC 메시지 데이터와 공통 파싱 로직
+tests/                       저장소·전송·디스패처 단위 테스트 및 TCP 통합 테스트
+docs/superpowers/            리팩터링 설계·구현 계획과 검증 기록
+documents/                   과제 명세 및 평가 문서
 ```
+
+사용자 정보는 `UserRepository`, 채널 정보와 참여 관계는 `ChannelRepository`에서 관리합니다. 각 채널은 `map<userId, ChannelMember>`에 참여자와 운영자 권한을 함께 저장하며, 사용자 객체에는 별도의 채널 목록을 두지 않습니다.
 
 과제 요구사항은 [한국어 명세](documents/ko.subject.pdf)와 [영어 명세](documents/en.subject.pdf)에서 확인할 수 있습니다.
