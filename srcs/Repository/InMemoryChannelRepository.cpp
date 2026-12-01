@@ -224,7 +224,7 @@ unsigned int InMemoryChannelRepository::GetCurrentUsersInChannel(int channelId) 
 unsigned int InMemoryChannelRepository::GetChannelFlag(int channelId) const
 {
     Channels::const_iterator it = mChannels.find(channelId);
-    return it == mChannels.end() ? M_FLAG_CHANNEL_DOES_NOT_EXIST : it->second.flags;
+    return it == mChannels.end() ? static_cast<unsigned int>(M_FLAG_CHANNEL_DOES_NOT_EXIST) : it->second.flags;
 }
 
 std::string InMemoryChannelRepository::GetChannelName(int channelId) const

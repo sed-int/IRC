@@ -16,6 +16,9 @@ $compiler $flags -Iincludes tests/dispatcher_test.cpp srcs/Command/CommandDispat
 $compiler $flags -Iincludes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
     srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp -o "$build_dir/sender"
 "$build_dir/sender"
+$compiler $flags -Iincludes tests/deadlines_test.cpp srcs/Server/ConnectionDeadlines.cpp \
+    -o "$build_dir/deadlines"
+"$build_dir/deadlines"
 if [ "${1:-}" != "--unit" ]; then
     sources=$(make -s print-sources)
     $compiler $flags -Iincludes $sources -o "$build_dir/ircserv"
