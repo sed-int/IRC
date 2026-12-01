@@ -12,31 +12,33 @@ INCLUDE	= includes/
 #sources=======================================================================
 
 SRCS	= srcs/main.cpp \
-		  srcs/ChannelDB/Channel.cpp \
-		  srcs/ChannelDB/ChannelDB.cpp \
+		  srcs/Repository/InMemoryUserRepository.cpp \
+		  srcs/Repository/InMemoryChannelRepository.cpp \
+		  srcs/Service/ChatService.cpp \
+		  srcs/Service/Cap.cpp \
+		  srcs/Service/Invite.cpp \
+		  srcs/Service/Join.cpp \
+		  srcs/Service/Kick.cpp \
+		  srcs/Service/Mode.cpp \
+		  srcs/Service/Nick.cpp \
+		  srcs/Service/Part.cpp \
+		  srcs/Service/Pass.cpp \
+		  srcs/Service/Ping.cpp \
+		  srcs/Service/Privmsg.cpp \
+		  srcs/Service/Topic.cpp \
+		  srcs/Service/User.cpp \
+		  srcs/Service/MessageSender.cpp \
+		  srcs/Server/OutgoingMessageQueue.cpp \
+		  srcs/Server/SocketMessageSender.cpp \
 		  srcs/Command/Command.cpp \
-		  srcs/Command/INVITE/INVITE.cpp \
-		  srcs/Command/JOIN/JOIN.cpp \
-		  srcs/Command/KICK/KICK.cpp \
-		  srcs/Command/MODE/MODE.cpp \
-		  srcs/Command/NICK/NICK.cpp \
-		  srcs/Command/PART/PART.cpp \
-		  srcs/Command/PASS/PASS.cpp \
-		  srcs/Command/PING/PING.cpp \
-		  srcs/Command/PRIVMSG/PRIVMSG.cpp \
-		  srcs/Command/QUIT/QUIT.cpp \
-		  srcs/Command/TOPIC/TOPIC.cpp \
-		  srcs/Command/USER/USER.cpp \
-		  srcs/Command/CAP/CAP.cpp \
-		  srcs/IndexManager/IndexManager.cpp \
+		  srcs/Command/Hooks.cpp \
 		  srcs/Server/FileContainer.cpp \
 		  srcs/Server/FixedBufferArray.cpp \
 		  srcs/Server/Message/Message.cpp \
-		  srcs/Server/Server.cpp \
-		  srcs/UserDB/User.cpp \
-		  srcs/UserDB/UserDB.cpp
+		  srcs/Server/Server.cpp
 
 OBJS	= $(SRCS:.cpp=.o)
+DEPS = $(OBJS:.o=.d)
 
 TARGET_OBJS = $(OBJS)
 
@@ -61,11 +63,11 @@ logon :
 #const options=================================================================
 
 %.o : %.cpp
-	$(CXX) $(CXXFLAGS) -I$(INCLUDE) -c $< -o $@
+	$(CXX) $(CXXFLAGS) -MMD -MP -I$(INCLUDE) -c $< -o $@
 
 .PHONY: clean
 clean :
-	rm -f $(OBJS)
+	rm -f $(OBJS) $(DEPS)
 
 .PHONY: fclean
 fclean :
@@ -81,3 +83,9 @@ re :
 lre :
 	make fclean
 	make logon
+
+-include $(DEPS)
+
+.PHONY: print-sources
+print-sources:
+	@echo $(SRCS)

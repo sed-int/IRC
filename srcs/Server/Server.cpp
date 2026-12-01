@@ -12,19 +12,22 @@
 #include <sys/types.h>
 #include <unistd.h>
 #include "Command.hpp"
+#include "CommandContext.hpp"
+#include "ChatService.hpp"
+#include "OutgoingMessageQueue.hpp"
+#include <cerrno>
 #include "Constant.hpp"
 #include "FileContainer.hpp"
 #include "FixedBufferArray.hpp"
 #include "Message.hpp"
 #include "Server.hpp"
-#include "UserDB.hpp"
+#include "UserRepository.hpp"
 
 namespace
 {
 	int			xKevent(int mKq, const struct kevent *changelist,
 						int nchanges, struct kevent *eventlist,
 						int nevents, const struct timespec *timeout);
-	Server*		TouchInstanceData(Server* address);
 	int			getServerSocket(void);
 	void		setSocketAddress(struct sockaddr_in& address, int port);
 	void		bindServerSocket(int fd, struct sockaddr_in& address);
@@ -40,7 +43,10 @@ namespace
 }
 #endif
 
-Server::Server(int port)
+Server::Server(int port, UserRepository& users, ChatService& chat,
+               OutgoingMessageQueue& output)
+    : mUsers(users), mChat(chat), mOutput(output),
+      mServerFd(-1), mKq(-1)
 {
 	FileContainer	FC;
 	mServerFd = getServerSocket();
@@ -64,12 +70,16 @@ Server::Server(int port)
 	oss << mHostPort;
 	mHostPortString = oss.str();
 
-	TouchInstanceData(this);
 	FC.SetSuccess();
 }
 
 Server::~Server(void)
 {
+    try { CloseAllClientConnection(); } catch (...)
+    {
+        for (std::set<int>::const_iterator it = mClientFds.begin(); it != mClientFds.end(); ++it)
+            close(*it);
+    }
 	if (mServerFd != -1)
 	{
 		close(mServerFd);
@@ -80,39 +90,27 @@ Server::~Server(void)
 	}
 }
 
-void	Server::RunServer(void)
+void	Server::RunServer(const volatile sig_atomic_t& stopRequested)
 {
-	while (true)
+	while (!stopRequested)
 	{
 		waitEvent();
 	}
 }
 
-void	Server::SendMessageToClient(int clientFd, const char* data,
-									size_t dataLength)
+
+void Server::CloseClientConnection(int clientFd)
 {
-	mWriteBuffers[clientFd].append(data, dataLength);
-
-	struct kevent	ev;
-	EV_SET(&ev, clientFd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, NULL);
-	mWriteEvents.push_back(ev);
-}
-
-void	Server::CloseClientConnection(int clientFd)
-{
-	UserDB&	userDB = UserDB::GetInstance();
-
-	userDB.RemoveUserData(userDB.GetUserIdBySocketId(clientFd));
-
-	cancelConnectionTimeout(clientFd, mKq);
-	if (close(clientFd) == 0)
-	{
-		mClientFds.erase(clientFd);
-		mReadBuffers.erase(clientFd);
-		mReadSocketBuffers.erase(clientFd);
-		mWriteBuffers.erase(clientFd);
-		mKeventTimerExist.erase(clientFd);
-	}
+    if (mClientFds.count(clientFd) == 0) return;
+    const int userId = mUsers.GetUserIdBySocketId(clientFd);
+    mChat.RemoveUser(userId);
+    cancelConnectionTimeout(clientFd, mKq);
+    close(clientFd);
+    mClientFds.erase(clientFd);
+    mReadBuffers.erase(clientFd);
+    mReadSocketBuffers.erase(clientFd);
+    mOutput.Close(clientFd);
+    mKeventTimerExist.erase(clientFd);
 }
 
 void	Server::CloseAllClientConnection(void)
@@ -132,41 +130,53 @@ uint16_t	Server::GetHostPortNumber(void) const { return (mHostPort); }
 std::string	Server::GetHostAddress(void) const { return (mHostAddress); }
 std::string	Server::GetHostPort(void) const { return (mHostPortString); }
 
-Server& Server::GetInstance(void)
-{
-	Server*	output = TouchInstanceData(NULL);
-
-	if (output == NULL)
-		throw std::runtime_error("Server Not Found");
-	return (*output);
-}
 
 void	Server::waitEvent(void)
 {
 	const int		MAX_EVENTS = M_SERVER_KQUEUE_EVENT_BUFFER_SIZE;
 	struct kevent	events[MAX_EVENTS];
-	int				nev = xKevent(mKq, &mWriteEvents[0], mWriteEvents.size(),
-								  events, MAX_EVENTS, NULL);
-
-	mWriteEvents.clear();
+	const std::vector<struct kevent>& changes = mOutput.GetEvents();
+    // A finite wait also observes a stop flag set immediately before kevent().
+    struct timespec timeout = {0, 200000000};
+    int nev = kevent(mKq, changes.empty() ? NULL : &changes[0], changes.size(),
+                     events, MAX_EVENTS, &timeout);
+    if (nev == -1 && errno == EINTR) return;
+    if (nev == -1) throw std::runtime_error("kevent failed");
+    mOutput.ClearEvents();
+    bool acceptPending = false;
 	for (int i = 0; i < nev; i++)
 	{
-		if (events[i].flags & (EV_EOF | EV_ERROR))
+        if (events[i].ident != static_cast<uintptr_t>(mServerFd)
+            && mClientFds.count(events[i].ident) == 0) continue;
+		if (events[i].flags & EV_ERROR)
 		{
 			if (events[i].ident != static_cast<uintptr_t>(mServerFd))
 			{
 				CloseClientConnection(events[i].ident);
 			}
 		}
-		else if (events[i].filter == EVFILT_TIMER)
-		{
-			CloseClientConnection(events[i].ident);
-		}
+		else if (events[i].flags & EV_EOF)
+        {
+            // EOF may arrive with unread final commands. Drain them before closing.
+            const int fd = events[i].ident;
+            while (mClientFds.count(fd))
+            {
+                char byte;
+                const ssize_t pending = recv(fd, &byte, 1, MSG_PEEK);
+                if (pending > 0) handleRead(fd);
+                else if (pending < 0 && errno == EINTR) continue;
+                else { CloseClientConnection(fd); break; }
+            }
+        }
+        else if (events[i].filter == EVFILT_TIMER)
+        {
+            if (mKeventTimerExist[events[i].ident]) CloseClientConnection(events[i].ident);
+        }
 		else if (events[i].filter == EVFILT_READ)
 		{
 			if (events[i].ident == static_cast<uintptr_t>(mServerFd))
 			{
-				acceptConnection();
+				acceptPending = true;
 			}
 			else
 			{
@@ -180,6 +190,8 @@ void	Server::waitEvent(void)
 		else
 			continue;
 	}
+    // Do not reuse a closed descriptor while old events for it remain in this batch.
+    if (acceptPending) acceptConnection();
 }
 
 void Server::acceptConnection(void)
@@ -197,9 +209,10 @@ void Server::acceptConnection(void)
 		EV_SET(&ev, clientFd, EVFILT_READ, EV_ADD | EV_ENABLE, 0, 0, NULL);
 		xKevent(mKq, &ev, 1, NULL, 0, NULL);
 		mClientFds.insert(clientFd);
+        mOutput.Open(clientFd);
 		setConnectionTimeout(clientFd, mKq, M_SERVER_CONNECTION_TIMEOUT_SECONDS);
 
-		bool isConnectionAvailable = UserDB::GetInstance().ConnectUser(clientFd);
+		bool isConnectionAvailable = mUsers.ConnectUser(clientFd);
 		if (isConnectionAvailable == false)
 		{
 			CloseClientConnection(clientFd);
@@ -213,12 +226,12 @@ void	Server::handleRead(int clientFd)
 	ssize_t					bytes_read = read(clientFd,
 											  mReadSocketBuffers[clientFd].buffer,
 											  bufferSize - 1);
-	UserDB&					userDB = UserDB::GetInstance();
+	UserRepository&					userDB = mUsers;
 
 	if (bytes_read > 0)
 	{
 		mReadSocketBuffers[clientFd].buffer[bytes_read] = '\0';
-		mReadBuffers[clientFd].append(mReadSocketBuffers[clientFd].buffer);
+		mReadBuffers[clientFd].append(mReadSocketBuffers[clientFd].buffer, bytes_read);
 
 #ifdef LOG_ON
 		printSocketMessage(mReadSocketBuffers[clientFd].buffer);
@@ -237,17 +250,18 @@ void	Server::handleRead(int clientFd)
 			std::cout << "\033[33m<recv> " << message << "\033[0m" << std::endl;
 #endif
 			mReadBuffers[clientFd].erase(0, end_of_msg + 2);
-			executeHooks(userDB.GetUserIdBySocketId(clientFd), message);
+			executeCommand(userDB.GetUserIdBySocketId(clientFd), message);
+            if (mClientFds.count(clientFd) == 0) return;
 			end_of_msg = mReadBuffers[clientFd].find("\r\n");
 		}
 	}
-	else
+	else if (bytes_read == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
 	{
 		CloseClientConnection(clientFd);
 	}
 }
 
-void	Server::executeHooks(int userId, std::string message)
+void	Server::executeCommand(int userId, std::string message)
 {
 	Message	parser;
 
@@ -255,13 +269,16 @@ void	Server::executeHooks(int userId, std::string message)
 
 	if (parsingSuccess)
 	{
-		Command::ExecuteCommand(parser);
+		CommandContext context(mChat, *this);
+        Command::ExecuteCommand(parser, context);
 	}
 }
 
 void	Server::handleWrite(int clientFd)
 {
-	std::string&	buffer = mWriteBuffers[clientFd];
+	std::string* pending = mOutput.FindBuffer(clientFd);
+    if (pending == NULL) return;
+    std::string& buffer = *pending;
 
 	if (!buffer.empty())
 	{
@@ -270,6 +287,11 @@ void	Server::handleWrite(int clientFd)
 		{
 			buffer.erase(0, bytesSent);
 		}
+		if (bytesSent < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
+        {
+            CloseClientConnection(clientFd);
+            return;
+        }
 		if (buffer.empty())
 		{
 			struct kevent	ev;
@@ -281,7 +303,7 @@ void	Server::handleWrite(int clientFd)
 
 void	Server::AuthorizeUser(int userId)
 {
-	int	clientFd = UserDB::GetInstance().GetSocketIdByUserId(userId);
+	int	clientFd = mUsers.GetSocketIdByUserId(userId);
 	cancelConnectionTimeout(clientFd, mKq);
 }
 
@@ -324,23 +346,12 @@ namespace
 			struct kevent *eventlist, int nevents, const struct timespec *timeout)
 	{
 		int	retval = kevent(mKq, changelist, nchanges, eventlist, nevents, timeout);
+		if (retval == -1 && errno == EINTR) return 0;
 		if (retval == -1)
 		{
 			throw std::runtime_error("kevent failed");
 		}
 		return (retval);
-	}
-
-	Server*	TouchInstanceData(Server* address)
-	{
-		static Server*	ServerGlobal = NULL;
-
-		if (address != NULL)
-		{ ServerGlobal = address;
-			return (NULL);
-		}
-
-		return (ServerGlobal);
 	}
 
 	int	getServerSocket(void)
@@ -356,6 +367,7 @@ namespace
 
 	void	setSocketAddress(struct sockaddr_in& address, int port)
 	{
+		address = sockaddr_in();
 		address.sin_family = AF_INET;
 		address.sin_addr.s_addr = INADDR_ANY;
 		address.sin_port = htons(port);
@@ -397,11 +409,6 @@ namespace
 	}
 }
 
-void	Server::DoNothing(void) const {}
-Server::Server(void) {}
-Server::Server(const Server& source) { (void)source; }
-Server&	Server::operator=(const Server& source)
-{ if (this != &source) {} return (*this); }
 
 #ifdef LOG_ON
 namespace
@@ -422,3 +429,6 @@ namespace
 	}
 }
 #endif
+
+void Server::DisconnectUser(int userId)
+{ CloseClientConnection(mUsers.GetSocketIdByUserId(userId)); }

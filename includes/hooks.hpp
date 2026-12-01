@@ -1,21 +1,18 @@
-#pragma once
 #ifndef HOOKS_HPP
-# define HOOKS_HPP
-
+#define HOOKS_HPP
 class Message;
-
-void	HookFunctionQuit(const Message& message);
-void	HookFunctionPass(const Message& message);
-void	HookFunctionUser(const Message& message);
-void	HookFunctionNick(const Message& message);
-void	HookFunctionPrivmsg(const Message& message);
-void	HookFunctionInvite(const Message& message);
-void	HookFunctionJoin(const Message& message);
-void	HookFunctionKick(const Message& message);
-void	HookFunctionPart(const Message& message);
-void	HookFunctionPass(const Message& message);
-void	HookFunctionPing(const Message& message);
-void	HookFunctionTopic(const Message& message);
-void	HookFunctionMode(const Message& message);
-void	HookFunctionCap(const Message& message);
+struct CommandContext;
+void HookFunctionCap(const Message& message, CommandContext& context);
+void HookFunctionInvite(const Message& message, CommandContext& context);
+void HookFunctionJoin(const Message& message, CommandContext& context);
+void HookFunctionKick(const Message& message, CommandContext& context);
+void HookFunctionMode(const Message& message, CommandContext& context);
+void HookFunctionNick(const Message& message, CommandContext& context);
+void HookFunctionPart(const Message& message, CommandContext& context);
+void HookFunctionPass(const Message& message, CommandContext& context);
+void HookFunctionPing(const Message& message, CommandContext& context);
+void HookFunctionPrivmsg(const Message& message, CommandContext& context);
+void HookFunctionQuit(const Message& message, CommandContext& context);
+void HookFunctionTopic(const Message& message, CommandContext& context);
+void HookFunctionUser(const Message& message, CommandContext& context);
 #endif
