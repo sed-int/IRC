@@ -30,8 +30,20 @@ SRCS	= srcs/main.cpp \
 		  srcs/Service/MessageSender.cpp \
 		  srcs/Server/OutgoingMessageQueue.cpp \
 		  srcs/Server/SocketMessageSender.cpp \
-		  srcs/Command/Command.cpp \
-		  srcs/Command/Hooks.cpp \
+		  srcs/Command/CommandDispatcher.cpp \
+		  srcs/Command/INVITE/INVITE.cpp \
+		  srcs/Command/JOIN/JOIN.cpp \
+		  srcs/Command/KICK/KICK.cpp \
+		  srcs/Command/MODE/MODE.cpp \
+		  srcs/Command/NICK/NICK.cpp \
+		  srcs/Command/PART/PART.cpp \
+		  srcs/Command/PASS/PASS.cpp \
+		  srcs/Command/PING/PING.cpp \
+		  srcs/Command/PRIVMSG/PRIVMSG.cpp \
+		  srcs/Command/QUIT/QUIT.cpp \
+		  srcs/Command/TOPIC/TOPIC.cpp \
+		  srcs/Command/USER/USER.cpp \
+		  srcs/Command/CAP/CAP.cpp \
 		  srcs/Server/FileContainer.cpp \
 		  srcs/Server/FixedBufferArray.cpp \
 		  srcs/Server/Message/Message.cpp \

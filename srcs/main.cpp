@@ -3,11 +3,23 @@
 #include <sstream>
 #include "RepositoryFactory.hpp"
 #include "ChatService.hpp"
-#include "Command.hpp"
-#include "hooks.hpp"
+#include "CommandDispatcher.hpp"
 #include "SocketMessageSender.hpp"
 #include "OutgoingMessageQueue.hpp"
 #include "Server.hpp"
+#include "CapCommand.hpp"
+#include "InviteCommand.hpp"
+#include "JoinCommand.hpp"
+#include "KickCommand.hpp"
+#include "ModeCommand.hpp"
+#include "NickCommand.hpp"
+#include "PartCommand.hpp"
+#include "PassCommand.hpp"
+#include "PingCommand.hpp"
+#include "PrivmsgCommand.hpp"
+#include "QuitCommand.hpp"
+#include "TopicCommand.hpp"
+#include "UserCommand.hpp"
 
 namespace
 {
@@ -38,21 +50,35 @@ int main(int argc, char* argv[])
         OutgoingMessageQueue output;
         SocketMessageSender sender(users, output);
         ChatService chat(users, channels, sender);
-        Server server(port, users, chat, output);
+        CommandDispatcher commands;
+        Server server(port, users, chat, commands, output);
         server.SetServerPassword(argv[2]);
-        Command::RegisterCommand("CAP", HookFunctionCap);
-        Command::RegisterCommand("INVITE", HookFunctionInvite);
-        Command::RegisterCommand("JOIN", HookFunctionJoin);
-        Command::RegisterCommand("KICK", HookFunctionKick);
-        Command::RegisterCommand("MODE", HookFunctionMode);
-        Command::RegisterCommand("NICK", HookFunctionNick);
-        Command::RegisterCommand("PART", HookFunctionPart);
-        Command::RegisterCommand("PASS", HookFunctionPass);
-        Command::RegisterCommand("PING", HookFunctionPing);
-        Command::RegisterCommand("PRIVMSG", HookFunctionPrivmsg);
-        Command::RegisterCommand("QUIT", HookFunctionQuit);
-        Command::RegisterCommand("TOPIC", HookFunctionTopic);
-        Command::RegisterCommand("USER", HookFunctionUser);
+        CapCommand cap(chat);
+        InviteCommand invite(chat);
+        JoinCommand join(chat);
+        KickCommand kick(chat);
+        ModeCommand mode(chat);
+        NickCommand nick(chat, server);
+        PartCommand part(chat);
+        PassCommand pass(chat, server);
+        PingCommand ping(chat);
+        PrivmsgCommand privmsg(chat);
+        QuitCommand quit(chat, server);
+        TopicCommand topic(chat);
+        UserCommand user(chat, server);
+        commands.Register("CAP", cap);
+        commands.Register("INVITE", invite);
+        commands.Register("JOIN", join);
+        commands.Register("KICK", kick);
+        commands.Register("MODE", mode);
+        commands.Register("NICK", nick);
+        commands.Register("PART", part);
+        commands.Register("PASS", pass);
+        commands.Register("PING", ping);
+        commands.Register("PRIVMSG", privmsg);
+        commands.Register("QUIT", quit);
+        commands.Register("TOPIC", topic);
+        commands.Register("USER", user);
         std::signal(SIGINT, requestStop);
         std::signal(SIGQUIT, requestStop);
         std::signal(SIGPIPE, SIG_IGN);
