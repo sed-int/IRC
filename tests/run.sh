@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+build_dir=$(mktemp -d "${TMPDIR:-/tmp}/irc-tests.XXXXXX")
+trap 'rm -rf "$build_dir"' EXIT HUP INT TERM
+compiler=${CXX:-c++}
+flags=${CXXFLAGS:--std=c++98 -pedantic-errors -Wall -Wextra -Werror -O1}
+repositories="srcs/Repository/InMemoryUserRepository.cpp srcs/Repository/InMemoryChannelRepository.cpp"
+# Intentional splitting: compiler flags and source lists are shell words.
+$compiler $flags -Iincludes tests/core_test.cpp $repositories \
+    srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp -o "$build_dir/core"
+"$build_dir/core"
+$compiler $flags -Iincludes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
+    srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp -o "$build_dir/sender"
+"$build_dir/sender"
+if [ "${1:-}" != "--unit" ]; then
+    sources=$(make -s print-sources)
+    $compiler $flags -Iincludes $sources -o "$build_dir/ircserv"
+    python3 tests/integration.py "$build_dir/ircserv"
+fi

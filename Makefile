@@ -86,6 +86,12 @@ lre :
 
 -include $(DEPS)
 
-.PHONY: print-sources
+.PHONY: test test-unit print-sources
+test:
+	sh tests/run.sh
+
+test-unit:
+	sh tests/run.sh --unit
+
 print-sources:
 	@echo $(SRCS)
