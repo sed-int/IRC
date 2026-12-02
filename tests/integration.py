@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Exercise the server over real TCP connections using only the standard library."""
 import os
+import select
 import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -222,6 +224,102 @@ class ServerTests(unittest.TestCase):
         self.client('bob')
         self.alice.send('PING still-alive')
         self.alice.expect('PONG')
+
+    def test_authentication_deadlines_and_cancelled_connection(self):
+        # Closed unauthenticated connections must not expire a later occupant.
+        previous = self.client()
+        previous.close()
+        replacement = self.client('replacement')
+        idle = self.client()
+        active = self.client()
+        started = time.monotonic()
+        waiting = {idle.socket, active.socket}
+        while waiting and time.monotonic() - started < 12:
+            if active.socket in waiting:
+                try:
+                    active.send('PING unregistered')
+                except (BrokenPipeError, ConnectionResetError):
+                    pass  # Observe closure below, just as for the idle client.
+            readable, _, _ = select.select(list(waiting), [], [], 0.05)
+            for connection in readable:
+                try:
+                    data = connection.recv(4096)
+                except ConnectionResetError:
+                    data = b''
+                if not data:
+                    self.assertGreaterEqual(time.monotonic() - started, 9.8)
+                    waiting.remove(connection)
+        self.assertFalse(waiting, 'Unauthenticated connections did not expire')
+        for registered in (replacement, self.alice):
+            registered.send('PING survived-deadline')
+            registered.expect('PONG')
+
+    def test_slow_receiver_gets_all_messages_in_order(self):
+        bob = self.client('bob')
+        bob.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        self.alice.join('#slow')
+        bob.join('#slow')
+        payloads = [('%05d: ' % i) + 'x' * 380 for i in range(12000)]
+        # Pause bob while several MB accumulate, exceeding usual send buffers.
+        self.alice.socket.settimeout(10)
+        self.alice.send('\r\n'.join('PRIVMSG #slow :' + text for text in payloads))
+        self.alice.send('PING queued')
+        self.alice.expect('PONG')
+        for text in payloads:
+            bob.expect('PRIVMSG #slow :' + text)
+        bob.send('PING drained')
+        bob.expect('PONG')
+        delivered = [line.split(b'PRIVMSG #slow :', 1)[1].decode()
+                     for line in bob.observed
+                     if line.startswith(b':alice!') and b'PRIVMSG #slow :' in line]
+        self.assertEqual(len(delivered), len(payloads))
+        for index, text in enumerate(delivered):
+            self.assertEqual(text, payloads[index], 'message %d' % index)
+
+    def test_disconnect_discards_pending_output_before_reuse(self):
+        bob = self.client('bob')
+        self.alice.join('#reuse')
+        bob.join('#reuse')
+        self.alice.send('\r\n'.join('PRIVMSG bob :old-connection-only' for _ in range(200)))
+        self.alice.send('PING output-queued')
+        self.alice.expect('PONG')
+        bob.send('QUIT :leaving')
+        bob.socket.shutdown(socket.SHUT_WR)
+        self.alice.expect('QUIT :leaving')
+        bob.close()
+        replacement = self.client('bob')
+        replacement.send('PING fresh')
+        replacement.expect('fresh')
+        self.assertFalse(any(b'old-connection-only' in line for line in replacement.observed))
+
+    def test_sigterm_exits_cleanly(self):
+        self.alice.send('PING before-stop')
+        self.alice.expect('PONG')
+        self.process.send_signal(signal.SIGTERM)
+        self.assertEqual(self.process.wait(timeout=3), 0)
+
+    def test_sigint_exits_during_incoming_traffic(self):
+        started = threading.Event()
+        finished = threading.Event()
+
+        def send_traffic():
+            try:
+                while not finished.is_set():
+                    self.alice.send('\r\n'.join(['PING busy'] * 128))
+                    started.set()
+            except OSError:
+                pass  # Server closure or a bounded socket timeout ends the sender.
+
+        worker = threading.Thread(target=send_traffic)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2), 'Traffic did not start')
+            self.process.send_signal(signal.SIGINT)
+            self.assertEqual(self.process.wait(timeout=3), 0)
+        finally:
+            finished.set()
+            worker.join(timeout=4)
+            self.assertFalse(worker.is_alive(), 'Traffic sender did not stop')
 
 
 if __name__ == '__main__':

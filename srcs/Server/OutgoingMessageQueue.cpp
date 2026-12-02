@@ -6,9 +6,9 @@ void OutgoingMessageQueue::Open(int clientFd)
 void OutgoingMessageQueue::Close(int clientFd)
 {
     mBuffers.erase(clientFd);
-    for (std::vector<struct kevent>::iterator it = mEvents.begin(); it != mEvents.end();)
+    for (std::vector<int>::iterator it = mPendingWrites.begin(); it != mPendingWrites.end();)
     {
-        if (it->ident == static_cast<uintptr_t>(clientFd)) it = mEvents.erase(it);
+        if (*it == clientFd) it = mPendingWrites.erase(it);
         else ++it;
     }
 }
@@ -17,13 +17,12 @@ bool OutgoingMessageQueue::Enqueue(int clientFd, const std::string& bytes)
 {
     std::map<int, std::string>::iterator it = mBuffers.find(clientFd);
     if (it == mBuffers.end()) return false;
+    if (bytes.empty()) return true;
     if (it->second.empty())
     {
-        struct kevent event;
-        EV_SET(&event, clientFd, EVFILT_WRITE, EV_ADD | EV_ENABLE, 0, 0, NULL);
-        mEvents.push_back(event);
+        mPendingWrites.push_back(clientFd);
         try { it->second.append(bytes); }
-        catch (...) { mEvents.pop_back(); throw; }
+        catch (...) { mPendingWrites.pop_back(); throw; }
     }
     else it->second.append(bytes);
     return true;
@@ -35,8 +34,8 @@ std::string* OutgoingMessageQueue::FindBuffer(int clientFd)
     return it == mBuffers.end() ? NULL : &it->second;
 }
 
-const std::vector<struct kevent>& OutgoingMessageQueue::GetEvents() const
-{ return mEvents; }
+const std::vector<int>& OutgoingMessageQueue::GetPendingWrites() const
+{ return mPendingWrites; }
 
-void OutgoingMessageQueue::ClearEvents()
-{ mEvents.clear(); }
+void OutgoingMessageQueue::ClearPendingWrites()
+{ mPendingWrites.clear(); }

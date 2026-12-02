@@ -8,23 +8,25 @@
 # include <netinet/in.h>
 # include <set>
 # include <string>
-# include <sys/event.h>
 # include <sys/socket.h>
 # include <sys/types.h>
 # include <unistd.h>
 # include <vector>
 
 #include "FixedBufferArray.hpp"
+#include "ConnectionDeadlines.hpp"
 class UserRepository;
 class ChatService;
 class CommandDispatcher;
 class OutgoingMessageQueue;
+class IEventPoller;
 
 class Server
 {
 	public:
 		Server(int port, UserRepository& users, ChatService& chat,
-                   CommandDispatcher& commands, OutgoingMessageQueue& output);
+                   CommandDispatcher& commands, OutgoingMessageQueue& output,
+                   IEventPoller& poller);
 		~Server(void);
 		void			RunServer(const volatile sig_atomic_t& stopRequested);
 		void			CloseClientConnection(int clientFd);
@@ -47,20 +49,18 @@ class Server
 		void	handleRead(int clientFd);
 		void	executeCommand(int userId, std::string message);
 		void	handleWrite(int clientFd);
-		void	setConnectionTimeout(int clientFd, int kq, int timeoutSeconds);
-		void	cancelConnectionTimeout(int clientFd, int kq);
 
 		UserRepository& mUsers;
 		ChatService& mChat;
 		CommandDispatcher& mCommands;
 		OutgoingMessageQueue& mOutput;
+		IEventPoller& mPoller;
+		ConnectionDeadlines mDeadlines;
 
 		int								mServerFd;
-		int								mKq;
 		std::set<int>					mClientFds;
 		std::map<int, FixedBufferArray>	mReadSocketBuffers;
 		std::map<int, std::string>		mReadBuffers;
-		std::map<int, bool>				mKeventTimerExist;
 
 		std::string						mPassword;
 		uint16_t						mHostPort;

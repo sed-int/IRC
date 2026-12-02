@@ -3,9 +3,8 @@
 #include <map>
 #include <string>
 #include <vector>
-#include <sys/event.h>
 
-// Transport state shared by the socket sender and the kqueue event loop.
+// Buffers and transitions to writable interest, independent of the OS poller.
 class OutgoingMessageQueue
 {
 public:
@@ -13,10 +12,10 @@ public:
     void Close(int clientFd);
     bool Enqueue(int clientFd, const std::string& bytes);
     std::string* FindBuffer(int clientFd);
-    const std::vector<struct kevent>& GetEvents() const;
-    void ClearEvents();
+    const std::vector<int>& GetPendingWrites() const;
+    void ClearPendingWrites();
 private:
     std::map<int, std::string> mBuffers;
-    std::vector<struct kevent> mEvents;
+    std::vector<int> mPendingWrites;
 };
 #endif
