@@ -24,10 +24,10 @@ public:
 
 int main()
 {
-    std::auto_ptr<UserRepository> users = CreateUserRepository();
-    std::auto_ptr<ChannelRepository> channels = CreateChannelRepository();
-    std::auto_ptr<UserRepository> otherUsers = CreateUserRepository();
-    std::auto_ptr<ChannelRepository> otherChannels = CreateChannelRepository();
+    std::unique_ptr<UserRepository> users = CreateUserRepository();
+    std::unique_ptr<ChannelRepository> channels = CreateChannelRepository();
+    std::unique_ptr<UserRepository> otherUsers = CreateUserRepository();
+    std::unique_ptr<ChannelRepository> otherChannels = CreateChannelRepository();
     RecordingSender sender;
     ChatService chat(*users, *channels, sender);
 

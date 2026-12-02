@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 build_dir=$(mktemp -d "${TMPDIR:-/tmp}/irc-tests.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT HUP INT TERM
 compiler=${CXX:-c++}
-flags=${CXXFLAGS:--std=c++98 -pedantic-errors -Wall -Wextra -Werror -O1}
+flags=${CXXFLAGS:--std=c++17 -pedantic-errors -Wall -Wextra -Werror -O1}
 if [ "${1:-}" = "--poller" ]; then
     poller_source=$("${MAKE:-make}" -s print-poller-source)
     $compiler $flags -Iincludes tests/poller_test.cpp "$poller_source" \

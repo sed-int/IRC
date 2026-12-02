@@ -44,15 +44,15 @@ int main(int argc, char* argv[])
     }
     try
     {
-        std::auto_ptr<UserRepository> userOwner = CreateUserRepository();
-        std::auto_ptr<ChannelRepository> channelOwner = CreateChannelRepository();
+        std::unique_ptr<UserRepository> userOwner = CreateUserRepository();
+        std::unique_ptr<ChannelRepository> channelOwner = CreateChannelRepository();
         UserRepository& users = *userOwner;
         ChannelRepository& channels = *channelOwner;
         OutgoingMessageQueue output;
         SocketMessageSender sender(users, output);
         ChatService chat(users, channels, sender);
         CommandDispatcher commands;
-        std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+        std::unique_ptr<IEventPoller> poller = CreateEventPoller();
         Server server(port, users, chat, commands, output, *poller);
         server.SetServerPassword(argv[2]);
         CapCommand cap(chat);

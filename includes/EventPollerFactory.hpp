@@ -3,5 +3,5 @@
 #include <memory>
 #include "IEventPoller.hpp"
 
-std::auto_ptr<IEventPoller> CreateEventPoller();
+std::unique_ptr<IEventPoller> CreateEventPoller();
 #endif

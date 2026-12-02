@@ -37,7 +37,7 @@ SocketEvent eventFor(const std::vector<SocketEvent>& events, int fd)
 void testLevelReadAndWriteInterest()
 {
     SocketPair sockets;
-    std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+    std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     poller->Add(sockets.fd[0]);
     std::vector<SocketEvent> events;
     poller->Wait(events, 0);
@@ -84,7 +84,7 @@ void testLevelReadAndWriteInterest()
 void testErrorsDoNotPoisonPoller()
 {
     SocketPair sockets;
-    std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+    std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     bool threw = false;
     try { poller->Add(-1); } catch (const std::exception&) { threw = true; }
     assert(threw);
@@ -105,7 +105,7 @@ void testErrorsDoNotPoisonPoller()
 void testEofPreservesUnreadData()
 {
     SocketPair sockets;
-    std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+    std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     poller->Add(sockets.fd[0]);
     assert(write(sockets.fd[1], "last", 4) == 4);
     assert(shutdown(sockets.fd[1], SHUT_WR) == 0);
@@ -123,7 +123,7 @@ void testBackpressureRecovers()
     SocketPair sockets;
     int size = 4096;
     assert(setsockopt(sockets.fd[0], SOL_SOCKET, SO_SNDBUF, &size, sizeof(size)) == 0);
-    std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+    std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     poller->Add(sockets.fd[0]);
     poller->SetWriteEnabled(sockets.fd[0], true);
     char bytes[4096] = {};
@@ -154,7 +154,7 @@ void interruptWait(int) { interrupted = 1; }
 
 void testInterruptedWait()
 {
-    std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+    std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     struct sigaction action;
     std::memset(&action, 0, sizeof(action));
     action.sa_handler = interruptWait;
