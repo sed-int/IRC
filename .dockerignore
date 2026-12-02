@@ -2,6 +2,11 @@
 **
 !Dockerfile
 !Makefile
+!VERSION
+!scripts/
+!scripts/**
+!third_party/
+!third_party/**
 !includes/
 !includes/**
 !srcs/

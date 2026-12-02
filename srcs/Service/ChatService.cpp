@@ -2,6 +2,7 @@
 #include <iomanip>
 #include <sstream>
 #include "ChatService.hpp"
+#include "Logger.hpp"
 
 ChatService::ChatService(UserRepository& users, ChannelRepository& channels, MessageSender& sender)
     : mUsers(users), mChannels(channels), mSender(sender) {}
@@ -70,6 +71,9 @@ void ChatService::SendFormattedMessageToUser(const std::string& message, int use
 
 void ChatService::SendErrorMessageToUser(const std::string& message, int userId, int code, int targetUserId)
 {
+    if (code >= 400)
+        Logging::Write(Logging::Level::Warn, code == 464 ? "auth_failed" : "protocol_error",
+            {{"user_id", std::to_string(userId)}, {"code", std::to_string(code)}});
     std::string nickname = mUsers.GetNickName(userId);
     if (nickname.empty()) nickname = "*";
     std::ostringstream output;

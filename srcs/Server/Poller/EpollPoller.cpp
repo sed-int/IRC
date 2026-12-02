@@ -1,6 +1,8 @@
 #include <cerrno>
 #include <map>
 #include <stdexcept>
+#include <system_error>
+#include <cerrno>
 #include <sys/epoll.h>
 #include <unistd.h>
 #include "Constant.hpp"
@@ -13,7 +15,7 @@ class EpollPoller : public IEventPoller
 public:
     EpollPoller() : mQueue(epoll_create1(EPOLL_CLOEXEC))
     {
-        if (mQueue == -1) throw std::runtime_error("epoll_create1 failed");
+        if (mQueue == -1) throw std::system_error(errno, std::generic_category(), "epoll_create1 failed");
     }
     virtual ~EpollPoller() { close(mQueue); }
 
@@ -41,7 +43,7 @@ public:
         do { result = epoll_ctl(mQueue, EPOLL_CTL_DEL, fd, NULL); }
         while (result < 0 && errno == EINTR);
         if (result < 0 && errno != ENOENT && errno != EBADF)
-            throw std::runtime_error("epoll removal failed");
+            throw std::system_error(errno, std::generic_category(), "epoll removal failed");
     }
 
     virtual void Wait(std::vector<SocketEvent>& events, int timeoutMs)
@@ -50,7 +52,7 @@ public:
         struct epoll_event ready[M_SERVER_EVENT_BUFFER_SIZE];
         const int count = epoll_wait(mQueue, ready, M_SERVER_EVENT_BUFFER_SIZE, timeoutMs);
         if (count < 0 && errno == EINTR) return;
-        if (count < 0) throw std::runtime_error("epoll_wait failed");
+        if (count < 0) throw std::system_error(errno, std::generic_category(), "epoll_wait failed");
         for (int i = 0; i < count; ++i)
         {
             const int fd = ready[i].data.fd;
@@ -79,7 +81,7 @@ private:
         int result;
         do { result = epoll_ctl(mQueue, operation, fd, &event); }
         while (result < 0 && errno == EINTR);
-        if (result < 0) throw std::runtime_error("epoll registration failed");
+        if (result < 0) throw std::system_error(errno, std::generic_category(), "epoll registration failed");
     }
 };
 }

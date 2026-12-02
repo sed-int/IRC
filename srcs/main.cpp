@@ -1,6 +1,11 @@
 #include <csignal>
 #include <iostream>
 #include <sstream>
+#include <system_error>
+#include "RuntimeOptions.hpp"
+#include "Logger.hpp"
+#include "BuildInfo.hpp"
+#include "StartupBanner.hpp"
 #include "RepositoryFactory.hpp"
 #include "ChatService.hpp"
 #include "CommandDispatcher.hpp"
@@ -25,25 +30,22 @@
 namespace
 {
     volatile sig_atomic_t stopRequested = 0;
-    void requestStop(int) { stopRequested = 1; }
+    void requestStop(int signal) { stopRequested = signal; }
 }
 
 int main(int argc, char* argv[])
 {
-    if (argc != 3)
-    {
-        std::cerr << "Usage: " << argv[0] << " <port> <password>" << std::endl;
+    RuntimeOptions options;
+    try { options = ParseRuntimeOptions(argc, argv); }
+    catch (const std::exception& error) {
+        std::cerr << "Error: " << error.what() << '\n' << RuntimeUsage();
         return 1;
     }
-    int port;
-    std::istringstream input(argv[1]);
-    if (!(input >> port) || !input.eof() || port < 0 || port > 65535)
-    {
-        std::cerr << "Invalid port number" << std::endl;
-        return 1;
-    }
+    if (options.action == RuntimeOptions::Action::Help) { std::cout << RuntimeUsage(); return 0; }
+    if (options.action == RuntimeOptions::Action::Version) { std::cout << VersionDescription(); return 0; }
     try
     {
+        Logging::Initialize(options.logging);
         std::unique_ptr<UserRepository> userOwner = CreateUserRepository();
         std::unique_ptr<ChannelRepository> channelOwner = CreateChannelRepository();
         UserRepository& users = *userOwner;
@@ -53,8 +55,8 @@ int main(int argc, char* argv[])
         ChatService chat(users, channels, sender);
         CommandDispatcher commands;
         std::unique_ptr<IEventPoller> poller = CreateEventPoller();
-        Server server(port, users, chat, commands, output, *poller);
-        server.SetServerPassword(argv[2]);
+        Server server(options.port, users, chat, commands, output, *poller);
+        server.SetServerPassword(options.password);
         CapCommand cap(chat);
         InviteCommand invite(chat);
         JoinCommand join(chat);
@@ -85,12 +87,33 @@ int main(int argc, char* argv[])
         std::signal(SIGQUIT, requestStop);
         std::signal(SIGTERM, requestStop);
         std::signal(SIGPIPE, SIG_IGN);
+        PrintStartupBanner(std::cout, options, server.GetHostPortNumber());
+        const auto& build = GetBuildInfo();
+        Logging::Write(Logging::Level::Info, "server_started", {
+            {"version", build.version}, {"revision", build.revision}, {"build_utc", build.utc},
+            {"mode", options.developer ? "developer" : "normal"},
+            {"port", std::to_string(server.GetHostPortNumber())}, {"poller", build.poller},
+            {"log_level", Logging::LevelName(options.logging.level)}, {"log_file", options.logging.file}});
         server.RunServer(stopRequested);
+        Logging::Write(Logging::Level::Info, "server_stopping", {{"signal", std::to_string(stopRequested)}});
     }
     catch (const std::exception& error)
     {
+        const auto* system = dynamic_cast<const std::system_error*>(&error);
+        Logging::Write(Logging::Level::Critical, "server_error", {
+            {"error", error.what()}, {"errno", system ? std::to_string(system->code().value()) : "n/a"}});
         std::cerr << "Error: " << error.what() << std::endl;
+        Logging::Shutdown();
         return 1;
     }
+    catch (...)
+    {
+        Logging::Write(Logging::Level::Critical, "server_error", {{"error", "unknown exception"}});
+        std::cerr << "Error: unknown exception\n";
+        Logging::Shutdown();
+        return 1;
+    }
+    Logging::Write(Logging::Level::Info, "server_stopped");
+    Logging::Shutdown();
     return 0;
 }
