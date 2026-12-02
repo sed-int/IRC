@@ -1,6 +1,6 @@
 # ft_irc
 
-C++98로 구현한 IRC(Internet Relay Chat) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
+C++98로 구현한 IRC(Internet Relay Chat) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 Linux의 `epoll` 또는 macOS/FreeBSD의 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
 
 ## 프로젝트 소개
 
@@ -9,15 +9,15 @@ C++98로 구현한 IRC(Internet Relay Chat) 서버입니다. 여러 클라이언
 - 비밀번호 인증 및 닉네임·사용자 등록
 - 채널 생성, 입장·퇴장 및 채널·개인 메시지 전송
 - 채널 운영자의 초대, 강제 퇴장, 주제 및 모드 관리
-- 비차단 소켓과 `kqueue`를 이용한 다중 클라이언트 처리
+- 비차단 소켓과 `epoll`/`kqueue`를 이용한 다중 클라이언트 처리
 
 IRC의 주요 기능을 구현한 서버이며, 전체 IRC 표준이나 모든 확장 기능을 지원하지는 않습니다.
 
-### I/O 멀티플렉싱과 kqueue
+### I/O 멀티플렉싱과 이벤트 처리
 
 I/O 멀티플렉싱은 여러 소켓의 입출력 준비 상태를 함께 기다리고, 준비된 소켓을 처리하는 방식입니다. 클라이언트마다 별도의 스레드를 만들지 않고도 하나의 이벤트 루프에서 여러 연결을 처리할 수 있습니다.
 
-이 프로젝트는 macOS·BSD 계열의 이벤트 알림 API인 `kqueue`를 사용합니다. `kevent()`로 관심 이벤트를 등록하고 발생한 이벤트를 받아, 새 연결은 수락하고 읽기·쓰기 준비가 된 소켓은 메시지를 수신·전송합니다. 소켓은 비차단 모드로 설정해 한 연결의 입출력 대기가 다른 연결의 처리를 막지 않도록 합니다.
+이 프로젝트는 Linux에서는 `epoll`, macOS/FreeBSD에서는 `kqueue`를 사용합니다. `Server`는 공통 `IEventPoller` 인터페이스로 소켓 이벤트를 받고, OS별 구현은 빌드 시 선택됩니다. 두 구현 모두 level-triggered 방식이며, 보낼 데이터가 있을 때만 쓰기 이벤트를 감시합니다. 소켓은 비차단 모드로 설정합니다. 인증 만료 시간은 Poller 외부의 공통 코드에서 단조 시계로 관리합니다.
 
 ## IRC 프로토콜 소개
 
@@ -55,11 +55,12 @@ PRIVMSG #general :Hello everyone!
 
 ### 요구 환경
 
-- `kqueue`와 `<sys/event.h>`를 제공하는 macOS 또는 BSD 계열 환경
+- Linux, macOS 10.12 이상 또는 FreeBSD
 - C++98을 지원하는 C++ 컴파일러 (`c++`)
-- `make`
+- GNU make (Linux/macOS: `make`, FreeBSD: `gmake`)
+- 테스트 실행 시 Python 3
 
-현재 코드는 `kqueue`에 의존하므로 Linux에서는 그대로 빌드할 수 없습니다.
+Linux에서는 `<sys/epoll.h>`, macOS/FreeBSD에서는 `<sys/event.h>`를 사용하며, 빌드가 현재 OS에 맞는 구현을 선택합니다.
 
 ### 빌드
 
@@ -68,6 +69,8 @@ PRIVMSG #general :Hello everyone!
 ```sh
 make
 ```
+
+FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로 실행합니다.
 
 빌드가 완료되면 루트에 `ircserv` 실행 파일이 생성됩니다. 별도의 외부 라이브러리는 필요하지 않습니다.
 
@@ -78,6 +81,33 @@ make
 | `make fclean` | 오브젝트 파일과 실행 파일 삭제 |
 | `make re` | 전체 재빌드 |
 | `make lre` | 송수신 로그를 활성화해 전체 재빌드 |
+
+### 테스트
+
+```sh
+make test-unit    # 저장소, 디스패처, 송신 큐, 인증 만료 계산
+make test-poller  # 실제 소켓으로 OS별 이벤트 계약 검증
+make test        # 단위 테스트와 TCP 통합 테스트
+```
+
+TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. kqueue의 실행 검증은 macOS/FreeBSD에서 별도로 수행해야 합니다.
+
+### Docker로 빌드·실행 (Linux 컨테이너)
+
+```sh
+docker build -t ft-irc:local .
+docker run -d --name ft-irc -p 127.0.0.1:6667:6667 ft-irc:local 6667 secret
+```
+
+이미지는 Debian 기반이며 Linux epoll 구현을 사용합니다. 컴파일러는 빌드 단계에만 포함하고 실행은 비특권 사용자로 수행합니다. 포트와 비밀번호는 기존 CLI 인자로 전달하며, 비밀번호를 이미지에 저장하지 않습니다. 위 예시는 호스트의 `127.0.0.1:6667`에서 접속할 수 있습니다. 외부 접속을 허용하려면 포트 매핑을 `-p 6667:6667`로 변경합니다.
+
+```sh
+docker logs ft-irc
+docker stop ft-irc
+docker rm ft-irc
+```
+
+`docker stop`의 SIGTERM은 정상 종료로 처리합니다.
 
 ## 사용법
 
@@ -93,7 +123,7 @@ make
 ./ircserv 6667 secret
 ```
 
-`port`는 서버가 연결을 기다릴 TCP 포트이고, `password`는 클라이언트 접속 시 사용할 서버 비밀번호입니다. 서버는 모든 IPv4 인터페이스에서 연결을 받습니다. 종료하려면 서버 터미널에서 `Ctrl+C`를 누릅니다.
+`port`는 서버가 연결을 기다릴 TCP 포트이고, `password`는 클라이언트 접속 시 사용할 서버 비밀번호입니다. 서버는 모든 IPv4 인터페이스에서 연결을 받습니다. 종료하려면 서버 터미널에서 `Ctrl+C`를 누릅니다. SIGTERM으로도 정상 종료할 수 있습니다.
 
 ### 2. 클라이언트 접속
 
@@ -187,8 +217,8 @@ Server::waitEvent()                  읽기 이벤트 수신
 ChatService
   → MessageSender::SendToUser() / SendToUsers()
   → SocketMessageSender             사용자 ID를 소켓 FD로 찾고 CRLF 추가
-  → OutgoingMessageQueue            송신 버퍼에 저장하고 쓰기 이벤트 등록 예약
-  → Server::waitEvent()              kevent()에 변경 사항을 반영하고 쓰기 이벤트 수신
+  → OutgoingMessageQueue            송신 버퍼에 저장하고 쓰기 감시가 필요한 소켓 기록
+  → Server::waitEvent()              Poller에 변경 사항을 반영하고 쓰기 이벤트 수신
   → Server::handleWrite()            소켓에 실제 전송, 남은 데이터는 버퍼에 유지
 ```
 
@@ -203,7 +233,8 @@ srcs/
   Repository/                공개 인터페이스 뒤에 숨긴 메모리 저장소 구현체
   Service/                   ChatService의 IRC 동작 규칙·상태 변경·응답 생성
   Command/                   CommandDispatcher와 명령별 ICommand 구현체
-  Server/                    소켓, kqueue 이벤트 루프, 송신 큐 및 SocketMessageSender
+  Server/                    소켓, 공통 이벤트 루프, 인증 만료, 송신 큐 및 SocketMessageSender
+    Poller/                  Linux epoll / macOS·FreeBSD kqueue 구현
     Message/                 IRC 메시지 데이터와 공통 파싱 로직
 tests/                       저장소·전송·디스패처 단위 테스트 및 TCP 통합 테스트
 docs/superpowers/            리팩터링 설계·구현 계획과 검증 기록
@@ -217,8 +248,8 @@ documents/                   과제 명세 및 평가 문서
 ## TODO
 
 - [ ] 파서 계층 분리 및 추상화 — IRC 메시지 파싱과 명령별 인자 해석의 책임 정리
-- [ ] Linux epoll 지원 — 이벤트 처리 인터페이스를 도입하고 kqueue/epoll 구현 분리
+- [x] Linux epoll 지원 — 소켓 이벤트 인터페이스 및 kqueue/epoll 구현 분리
 - [ ] 채널 영속화 — 채널 설정·토픽 등 재시작 후 복원할 데이터와 저장 방식 정의
-- [ ] 컨테이너 이미지 제공 — Linux 지원 후 Dockerfile 및 실행 가이드 추가
+- [x] 컨테이너 이미지 제공 — Linux Dockerfile 및 실행 가이드 추가
 - [ ] IRC 명령 및 응답 메시지 확장 — 미지원 명령과 누락된 오류 응답 추가
 - [ ] Makefile 개선 및 테스트용 CLI 클라이언트 제공 — `make client`로 대화형 콘솔을 실행해 서버에 접속하고, 입력한 IRC 명령을 전송하며 서버 응답을 실시간으로 확인

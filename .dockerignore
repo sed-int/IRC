@@ -1,0 +1,14 @@
+# Only the build inputs enter the context; local config and credentials stay out.
+**
+!Dockerfile
+!Makefile
+!includes/
+!includes/**
+!srcs/
+!srcs/**
+**/*.o
+**/*.d
+**/*.a
+**/a.out
+**/.DS_Store
+**/*.dSYM

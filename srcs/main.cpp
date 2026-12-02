@@ -83,6 +83,7 @@ int main(int argc, char* argv[])
         commands.Register("USER", user);
         std::signal(SIGINT, requestStop);
         std::signal(SIGQUIT, requestStop);
+        std::signal(SIGTERM, requestStop);
         std::signal(SIGPIPE, SIG_IGN);
         server.RunServer(stopRequested);
     }
