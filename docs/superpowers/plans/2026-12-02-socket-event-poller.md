@@ -41,7 +41,7 @@
 | `includes/OutgoingMessageQueue.hpp`, `srcs/Server/OutgoingMessageQueue.cpp` | OS 독립 송신 변경 목록 |
 | `includes/Server.hpp`, `srcs/Server/Server.cpp`, `srcs/main.cpp` | 주입·이벤트 처리·시간 관리 연결 |
 | `includes/Constant.hpp`, `Makefile`, `tests/run.sh` | 상수 이름·OS별 소스 선택·테스트 실행 |
-| `tests/sender_test.cpp`, `tests/deadlines_test.cpp`, `tests/poller_test.cpp`, `tests/integration.py` | 공통 및 실제 네트워크 검증 |
+| `tests/sender_test.cpp`, `tests/deadlines_test.cpp`, `tests/poller_test.cpp`, `tests/server_event_test.cpp`, `tests/integration.py` | 공통 계약·이벤트 조합·실제 네트워크 검증 |
 | `Dockerfile`, `.dockerignore`, `README.md` | Linux 이미지와 실행 안내 |
 
 ## Task 1: 송신 큐와 인증 만료를 OS에서 분리
@@ -156,4 +156,7 @@ Server(int port, UserRepository& users, ChatService& chat,
 - Docker: Debian trixie-slim의 빌드/런타임 분리, UID/GID 10001, 인증·PING·JOIN·채널/개인 메시지 확인. `docker stop -t 3` 종료 코드 0 확인.
 - 소켓 테스트의 초기 EPERM은 샌드박스 제한으로 확인되어 승인된 외부 실행으로 검증했다.
 - 동시 작업으로 들어온 시작 배너와 실제 바인딩 포트 출력 변경은 보존하고 이번 커밋에는 포함하지 않았다.
-- push/merge는 수행하지 않는다. 독립 최종 검토와 커밋된 상태의 검증 결과는 완료 시 추가한다.
+- 독립 최종 검토에서 발견한 EOF/error 동시 알림의 입력 손실을 `server_event_test.cpp`로 재현하고 수정했다. 이 테스트는 미전송 큐가 확실히 남은 상태에서 종료·동일 fd 재사용 시 버퍼와 변경 목록 제거도 확인한다.
+- 검토에서 빠진 항목으로 지적된 트래픽 수신 중 SIGINT 테스트를 추가했다. 수정 후 단위 실행 파일 4개, Server 이벤트 조합 테스트, TCP 테스트 18개가 Clang strict C++98 + UBSan으로 통과했다. Poller 계약 테스트 5개도 GCC와 Clang의 UBSan 실행에서 통과했다.
+- 동시 변경을 제외한 커밋 스냅샷에서도 Clang + UBSan 및 Docker 빌드를 별도로 확인했다. kqueue 네이티브 검증 이외에 보류한 검토 지적은 없다.
+- push/merge는 수행하지 않는다.

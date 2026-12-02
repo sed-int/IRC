@@ -136,7 +136,6 @@ void Server::waitEvent(void)
             continue;
         }
         if (!mClientFds.count(fd)) continue;
-        if (event.error) { CloseClientConnection(fd); continue; }
         if (event.peerClosed)
         {
             // EOF can accompany final IRC commands. Drain before closing.
@@ -150,6 +149,7 @@ void Server::waitEvent(void)
             }
             continue;
         }
+        if (event.error) { CloseClientConnection(fd); continue; }
         if (event.readable) handleRead(fd);
         if (event.writable && mClientFds.count(fd)) handleWrite(fd);
     }

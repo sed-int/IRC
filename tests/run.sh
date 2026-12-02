@@ -28,6 +28,12 @@ $compiler $flags -Iincludes tests/deadlines_test.cpp srcs/Server/ConnectionDeadl
 "$build_dir/deadlines"
 if [ "${1:-}" != "--unit" ]; then
     sources=$("${MAKE:-make}" -s print-sources)
+    server_sources=""
+    for source in $sources; do
+        if [ "$source" != srcs/main.cpp ]; then server_sources="$server_sources $source"; fi
+    done
+    $compiler $flags -Iincludes tests/server_event_test.cpp $server_sources -o "$build_dir/server-event"
+    "$build_dir/server-event"
     $compiler $flags -Iincludes $sources -o "$build_dir/ircserv"
     python3 tests/integration.py "$build_dir/ircserv"
 fi

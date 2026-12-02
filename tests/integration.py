@@ -6,6 +6,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -296,6 +297,29 @@ class ServerTests(unittest.TestCase):
         self.alice.expect('PONG')
         self.process.send_signal(signal.SIGTERM)
         self.assertEqual(self.process.wait(timeout=3), 0)
+
+    def test_sigint_exits_during_incoming_traffic(self):
+        started = threading.Event()
+        finished = threading.Event()
+
+        def send_traffic():
+            try:
+                while not finished.is_set():
+                    self.alice.send('\r\n'.join(['PING busy'] * 128))
+                    started.set()
+            except OSError:
+                pass  # Server closure or a bounded socket timeout ends the sender.
+
+        worker = threading.Thread(target=send_traffic)
+        worker.start()
+        try:
+            self.assertTrue(started.wait(2), 'Traffic did not start')
+            self.process.send_signal(signal.SIGINT)
+            self.assertEqual(self.process.wait(timeout=3), 0)
+        finally:
+            finished.set()
+            worker.join(timeout=4)
+            self.assertFalse(worker.is_alive(), 'Traffic sender did not stop')
 
 
 if __name__ == '__main__':
