@@ -7,6 +7,7 @@
 #include "SocketMessageSender.hpp"
 #include "OutgoingMessageQueue.hpp"
 #include "Server.hpp"
+#include "EventPollerFactory.hpp"
 #include "CapCommand.hpp"
 #include "InviteCommand.hpp"
 #include "JoinCommand.hpp"
@@ -51,7 +52,8 @@ int main(int argc, char* argv[])
         SocketMessageSender sender(users, output);
         ChatService chat(users, channels, sender);
         CommandDispatcher commands;
-        Server server(port, users, chat, commands, output);
+        std::auto_ptr<IEventPoller> poller = CreateEventPoller();
+        Server server(port, users, chat, commands, output, *poller);
         server.SetServerPassword(argv[2]);
         CapCommand cap(chat);
         InviteCommand invite(chat);

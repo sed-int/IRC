@@ -11,7 +11,19 @@ INCLUDE	= includes/
 
 #sources=======================================================================
 
+HOST_OS := $(shell uname -s)
+ifeq ($(HOST_OS),Linux)
+POLLER_SRC = srcs/Server/Poller/EpollPoller.cpp
+else ifneq ($(filter $(HOST_OS),Darwin FreeBSD),)
+POLLER_SRC = srcs/Server/Poller/KqueuePoller.cpp
+else
+$(error Unsupported operating system: $(HOST_OS))
+endif
+
 SRCS	= srcs/main.cpp \
+          $(POLLER_SRC) \
+          srcs/Server/ConnectionDeadlines.cpp \
+          srcs/Server/MonotonicClock.cpp \
 		  srcs/Repository/InMemoryUserRepository.cpp \
 		  srcs/Repository/InMemoryChannelRepository.cpp \
 		  srcs/Service/ChatService.cpp \
@@ -63,14 +75,14 @@ endif
 
 .PHONY: all
 all :
-	make $(NAME)
+	$(MAKE) $(NAME)
 
 $(NAME) : $(TARGET_OBJS)
 	$(CXX) -o $@ $(TARGET_OBJS) $(LDFLAGS)
 
 .PHONY: logon
 logon :
-	make $(NAME) LOG_ON=0
+	$(MAKE) $(NAME) LOG_ON=0
 
 #const options=================================================================
 
@@ -83,27 +95,33 @@ clean :
 
 .PHONY: fclean
 fclean :
-	make clean
+	$(MAKE) clean
 	rm -f $(NAME)
 
 .PHONY: re
 re :
-	make fclean
-	make all
+	$(MAKE) fclean
+	$(MAKE) all
 
 .PHONY: lre
 lre :
-	make fclean
-	make logon
+	$(MAKE) fclean
+	$(MAKE) logon
 
 -include $(DEPS)
 
-.PHONY: test test-unit print-sources
+.PHONY: test test-unit test-poller print-sources print-poller-source
 test:
-	sh tests/run.sh
+	MAKE="$(MAKE)" sh tests/run.sh
 
 test-unit:
-	sh tests/run.sh --unit
+	MAKE="$(MAKE)" sh tests/run.sh --unit
 
 print-sources:
 	@echo $(SRCS)
+
+test-poller:
+	MAKE="$(MAKE)" sh tests/run.sh --poller
+
+print-poller-source:
+	@echo $(POLLER_SRC)

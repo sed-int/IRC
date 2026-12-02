@@ -5,6 +5,13 @@ build_dir=$(mktemp -d "${TMPDIR:-/tmp}/irc-tests.XXXXXX")
 trap 'rm -rf "$build_dir"' EXIT HUP INT TERM
 compiler=${CXX:-c++}
 flags=${CXXFLAGS:--std=c++98 -pedantic-errors -Wall -Wextra -Werror -O1}
+if [ "${1:-}" = "--poller" ]; then
+    poller_source=$("${MAKE:-make}" -s print-poller-source)
+    $compiler $flags -Iincludes tests/poller_test.cpp "$poller_source" \
+        srcs/Server/MonotonicClock.cpp -o "$build_dir/poller"
+    "$build_dir/poller"
+    exit 0
+fi
 repositories="srcs/Repository/InMemoryUserRepository.cpp srcs/Repository/InMemoryChannelRepository.cpp"
 # Intentional splitting: compiler flags and source lists are shell words.
 $compiler $flags -Iincludes tests/core_test.cpp $repositories \
@@ -20,7 +27,7 @@ $compiler $flags -Iincludes tests/deadlines_test.cpp srcs/Server/ConnectionDeadl
     -o "$build_dir/deadlines"
 "$build_dir/deadlines"
 if [ "${1:-}" != "--unit" ]; then
-    sources=$(make -s print-sources)
+    sources=$("${MAKE:-make}" -s print-sources)
     $compiler $flags -Iincludes $sources -o "$build_dir/ircserv"
     python3 tests/integration.py "$build_dir/ircserv"
 fi
