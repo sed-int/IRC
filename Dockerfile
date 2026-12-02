@@ -8,7 +8,7 @@ WORKDIR /build
 COPY Makefile ./
 COPY includes/ includes/
 COPY srcs/ srcs/
-RUN make -j2
+RUN make -j2 linux
 
 FROM debian:trixie-slim
 

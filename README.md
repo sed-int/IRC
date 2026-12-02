@@ -1,6 +1,6 @@
 # ft_irc
 
-C++98로 구현한 IRC(Internet Relay Chat) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 Linux의 `epoll` 또는 macOS/FreeBSD의 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
+C++98로 구현한 [IRC(Internet Relay Chat)](https://www.rfc-editor.org/rfc/rfc1459) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 Linux의 `epoll` 또는 macOS/FreeBSD의 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
 
 ## 프로젝트 소개
 
@@ -77,10 +77,15 @@ FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로
 | 명령 | 설명 |
 | --- | --- |
 | `make` | 서버 빌드 |
+| `make linux` | Linux 호스트에서 epoll 서버 빌드 |
+| `gmake bsd` | FreeBSD 호스트에서 kqueue 서버 빌드 (macOS에서는 `make bsd`) |
 | `make clean` | 오브젝트 파일 삭제 |
 | `make fclean` | 오브젝트 파일과 실행 파일 삭제 |
 | `make re` | 전체 재빌드 |
 | `make lre` | 송수신 로그를 활성화해 전체 재빌드 |
+| `make help` | 빌드·테스트·Docker 명령 안내 |
+
+`linux`와 `bsd`는 실행 중인 OS를 확인하는 네이티브 빌드 타깃입니다. 다른 OS용 바이너리를 만드는 크로스 컴파일 타깃은 아닙니다. Linux 호스트에서 `make bsd`를 실행하면 안내 메시지와 함께 실패합니다.
 
 ### 테스트
 
@@ -95,19 +100,35 @@ TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대
 ### Docker로 빌드·실행 (Linux 컨테이너)
 
 ```sh
-docker build -t ft-irc:local .
-docker run -d --name ft-irc -p 127.0.0.1:6667:6667 ft-irc:local 6667 secret
+make docker-build
+IRC_PASSWORD=secret make docker-run
+make docker-logs
+make docker-stop
 ```
 
-이미지는 Debian 기반이며 Linux epoll 구현을 사용합니다. 컴파일러는 빌드 단계에만 포함하고 실행은 비특권 사용자로 수행합니다. 포트와 비밀번호는 기존 CLI 인자로 전달하며, 비밀번호를 이미지에 저장하지 않습니다. 위 예시는 호스트의 `127.0.0.1:6667`에서 접속할 수 있습니다. 외부 접속을 허용하려면 포트 매핑을 `-p 6667:6667`로 변경합니다.
+이미지는 Debian 기반이며 Linux epoll 구현을 사용합니다. 컴파일러는 빌드 단계에만 포함하고 실행은 비특권 사용자로 수행합니다. Docker가 실행 중이어야 하며, `docker-run`은 `docker-build`로 만든 이미지를 사용합니다. 소스를 수정했다면 이미지를 다시 빌드합니다.
+
+포트와 비밀번호는 기존 CLI 인자로 전달하며, 비밀번호를 이미지에 저장하지 않습니다. `IRC_PASSWORD`가 비어 있으면 컨테이너를 시작하지 않습니다. 위 예시는 호스트의 `127.0.0.1:6667`에서 접속할 수 있습니다.
+
+필요한 값은 make 변수로 변경할 수 있습니다.
+
+| 변수 | 기본값 | 설명 |
+| --- | --- | --- |
+| `DOCKER` | `docker` | 컨테이너 CLI |
+| `DOCKER_IMAGE` | `ft-irc:local` | 빌드·실행할 이미지 이름 |
+| `DOCKER_CONTAINER` | `ft-irc` | 실행·로그 조회·중지할 컨테이너 이름 |
+| `DOCKER_BIND` | `127.0.0.1` | 호스트에서 접속을 받을 IP (`0.0.0.0`이면 외부 접속 허용) |
+| `HOST_PORT` | `6667` | 호스트에서 접속할 포트 |
+| `IRC_PORT` | `6667` | 컨테이너 내부 서버 포트 |
+| `IRC_PASSWORD` | 없음, 필수 | 서버 접속 비밀번호 (환경 변수로 전달 가능) |
 
 ```sh
-docker logs ft-irc
-docker stop ft-irc
-docker rm ft-irc
+IRC_PASSWORD=secret make docker-run HOST_PORT=16667 DOCKER_CONTAINER=irc-dev
+make docker-logs DOCKER_CONTAINER=irc-dev
+make docker-stop DOCKER_CONTAINER=irc-dev
 ```
 
-`docker stop`의 SIGTERM은 정상 종료로 처리합니다.
+`docker-stop`의 SIGTERM은 정상 종료로 처리합니다. 컨테이너는 `--rm`으로 실행되어 종료 시 자동 삭제되며, 같은 `docker-run` 명령으로 다시 시작할 수 있습니다. 컨테이너 이름을 변경했다면 로그 조회와 중지에도 같은 이름을 지정합니다.
 
 ## 사용법
 
@@ -248,8 +269,9 @@ documents/                   과제 명세 및 평가 문서
 ## TODO
 
 - [ ] 파서 계층 분리 및 추상화 — IRC 메시지 파싱과 명령별 인자 해석의 책임 정리
-- [x] Linux epoll 지원 — 소켓 이벤트 인터페이스 및 kqueue/epoll 구현 분리
+- [x] Linux epoll 지원 — 소켓 이벤트 인터페이스 및 kqueue/epoll 구현 분리 (완료: 2026-12-02)
 - [ ] 채널 영속화 — 채널 설정·토픽 등 재시작 후 복원할 데이터와 저장 방식 정의
-- [x] 컨테이너 이미지 제공 — Linux Dockerfile 및 실행 가이드 추가
+- [x] 컨테이너 이미지 제공 — Linux Dockerfile 및 실행 가이드 추가 (완료: 2026-12-02)
 - [ ] IRC 명령 및 응답 메시지 확장 — 미지원 명령과 누락된 오류 응답 추가
-- [ ] Makefile 개선 및 테스트용 CLI 클라이언트 제공 — `make client`로 대화형 콘솔을 실행해 서버에 접속하고, 입력한 IRC 명령을 전송하며 서버 응답을 실시간으로 확인
+- [x] Makefile 개선 — Linux·BSD 빌드 및 Docker 빌드·실행·로그·중지 타깃과 도움말 추가 (완료: 2026-12-02)
+- [ ] 테스트용 CLI 클라이언트 제공 — `make client`로 대화형 콘솔을 실행해 서버에 접속하고, 입력한 IRC 명령을 전송하며 서버 응답을 실시간으로 확인

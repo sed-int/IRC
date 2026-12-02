@@ -9,6 +9,16 @@ LDFLAGS		= $(COMMONFLAGS)
 NAME	= ircserv
 INCLUDE	= includes/
 
+#docker========================================================================
+
+DOCKER ?= docker
+DOCKER_IMAGE ?= ft-irc:local
+DOCKER_CONTAINER ?= ft-irc
+DOCKER_BIND ?= 127.0.0.1
+HOST_PORT ?= 6667
+IRC_PORT ?= 6667
+export IRC_PASSWORD
+
 #sources=======================================================================
 
 HOST_OS := $(shell uname -s)
@@ -77,6 +87,15 @@ endif
 all :
 	$(MAKE) $(NAME)
 
+.PHONY: linux bsd
+linux:
+	@test "$(HOST_OS)" = Linux || { echo "linux requires a Linux host; use docker-build for a Linux container." >&2; exit 1; }
+	$(MAKE) all
+
+bsd:
+	@case "$(HOST_OS)" in FreeBSD|Darwin) ;; *) echo "bsd requires FreeBSD or macOS (kqueue)." >&2; exit 1 ;; esac
+	$(MAKE) all
+
 $(NAME) : $(TARGET_OBJS)
 	$(CXX) -o $@ $(TARGET_OBJS) $(LDFLAGS)
 
@@ -125,3 +144,33 @@ test-poller:
 
 print-poller-source:
 	@echo $(POLLER_SRC)
+
+.PHONY: docker-build docker-run docker-stop docker-logs help
+docker-build:
+	$(DOCKER) build -t "$(DOCKER_IMAGE)" .
+
+docker-run:
+	@test -n "$$IRC_PASSWORD" || { echo "Set IRC_PASSWORD before running the container." >&2; exit 1; }
+	@$(DOCKER) run --rm -d --name "$(DOCKER_CONTAINER)" \
+		-p "$(DOCKER_BIND):$(HOST_PORT):$(IRC_PORT)" \
+		"$(DOCKER_IMAGE)" "$(IRC_PORT)" "$$IRC_PASSWORD"
+
+docker-stop:
+	$(DOCKER) stop "$(DOCKER_CONTAINER)"
+
+docker-logs:
+	$(DOCKER) logs "$(DOCKER_CONTAINER)"
+
+help:
+	@printf '%s\n' \
+		'make [all]       Build for the current OS (epoll or kqueue)' \
+		'make linux       Build on Linux (epoll)' \
+		'gmake bsd        Build on FreeBSD (kqueue); use make bsd on macOS' \
+		'make re          Clean and rebuild' \
+		'make test        Run unit and TCP integration tests' \
+		'make test-poller Run socket event contract tests' \
+		'make docker-build Build the Linux image' \
+		'IRC_PASSWORD=secret make docker-run  Start an existing image in the background' \
+		'make docker-logs Show container logs' \
+		'make docker-stop Stop and automatically remove the container' \
+		'Docker overrides: DOCKER DOCKER_IMAGE DOCKER_CONTAINER DOCKER_BIND HOST_PORT IRC_PORT'
