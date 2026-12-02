@@ -5,7 +5,7 @@
 #include "OutgoingMessageQueue.hpp"
 int main()
 {
-    std::auto_ptr<UserRepository> users = CreateUserRepository();
+    std::unique_ptr<UserRepository> users = CreateUserRepository();
     OutgoingMessageQueue output;
     SocketMessageSender sender(*users, output);
     users->ConnectUser(12);

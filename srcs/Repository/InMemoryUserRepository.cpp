@@ -169,5 +169,5 @@ std::string InMemoryUserRepository::GetHostAddress(int userId) const
     return it == mUsers.end() ? "" : it->second.hostAddress;
 }
 
-std::auto_ptr<UserRepository> CreateUserRepository()
-{ return std::auto_ptr<UserRepository>(new InMemoryUserRepository()); }
+std::unique_ptr<UserRepository> CreateUserRepository()
+{ return std::make_unique<InMemoryUserRepository>(); }

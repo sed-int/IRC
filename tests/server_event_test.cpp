@@ -68,8 +68,8 @@ int main()
     volatile sig_atomic_t stop = 0;
     OutgoingMessageQueue output;
     ClosingPoller poller(stop, output);
-    std::auto_ptr<UserRepository> users = CreateUserRepository();
-    std::auto_ptr<ChannelRepository> channels = CreateChannelRepository();
+    std::unique_ptr<UserRepository> users = CreateUserRepository();
+    std::unique_ptr<ChannelRepository> channels = CreateChannelRepository();
     SocketMessageSender sender(*users, output);
     ChatService chat(*users, *channels, sender);
     CommandDispatcher commands;

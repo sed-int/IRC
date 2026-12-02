@@ -3,7 +3,7 @@
 CXX			= c++
 
 COMMONFLAGS	=
-CXXFLAGS	= $(COMMONFLAGS) -Wall -Wextra -Werror -std=c++98 -O2 $(LOG_ON_FLAG)
+CXXFLAGS	= $(COMMONFLAGS) -Wall -Wextra -Werror -std=c++17 -O2 $(LOG_ON_FLAG)
 LDFLAGS		= $(COMMONFLAGS)
 
 NAME	= ircserv

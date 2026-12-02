@@ -279,5 +279,5 @@ ChannelRepository::ChannelList InMemoryChannelRepository::GetChannelIdsForUser(i
     return channels;
 }
 
-std::auto_ptr<ChannelRepository> CreateChannelRepository()
-{ return std::auto_ptr<ChannelRepository>(new InMemoryChannelRepository()); }
+std::unique_ptr<ChannelRepository> CreateChannelRepository()
+{ return std::make_unique<InMemoryChannelRepository>(); }

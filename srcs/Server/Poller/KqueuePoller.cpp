@@ -109,5 +109,5 @@ private:
 };
 }
 
-std::auto_ptr<IEventPoller> CreateEventPoller()
-{ return std::auto_ptr<IEventPoller>(new KqueuePoller()); }
+std::unique_ptr<IEventPoller> CreateEventPoller()
+{ return std::make_unique<KqueuePoller>(); }

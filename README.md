@@ -1,10 +1,10 @@
 # ft_irc
 
-C++98로 구현한 [IRC(Internet Relay Chat)](https://www.rfc-editor.org/rfc/rfc1459) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 Linux의 `epoll` 또는 macOS/FreeBSD의 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
+C++17로 구현한 [IRC(Internet Relay Chat)](https://www.rfc-editor.org/rfc/rfc1459) 서버입니다. 여러 클라이언트가 서버에 접속해 채널에서 대화하거나 개인 메시지를 주고받을 수 있습니다. TCP 소켓과 Linux의 `epoll` 또는 macOS/FreeBSD의 `kqueue` 기반 이벤트 루프로 연결과 메시지 송수신을 처리합니다.
 
 ## 프로젝트 소개
 
-42의 `ft_irc` 과제로, 네트워크 통신과 IRC 명령어 처리를 직접 구현하는 프로젝트입니다.
+42의 `ft_irc` 과제로 시작한 프로젝트이며, 현재는 과제 제출 조건에 구속되지 않고 C++17 기반 IRC 서버로 발전시키고 있습니다.
 
 - 비밀번호 인증 및 닉네임·사용자 등록
 - 채널 생성, 입장·퇴장 및 채널·개인 메시지 전송
@@ -55,12 +55,14 @@ PRIVMSG #general :Hello everyone!
 
 ### 요구 환경
 
-- Linux, macOS 10.12 이상 또는 FreeBSD
-- C++98을 지원하는 C++ 컴파일러 (`c++`)
+- Linux, macOS 또는 FreeBSD
+- C++17을 지원하는 C++ 컴파일러와 표준 라이브러리 (`c++`)
 - GNU make (Linux/macOS: `make`, FreeBSD: `gmake`)
 - 테스트 실행 시 Python 3
 
 Linux에서는 `<sys/epoll.h>`, macOS/FreeBSD에서는 `<sys/event.h>`를 사용하며, 빌드가 현재 OS에 맞는 구현을 선택합니다.
+
+표준 전환 후에는 기존 C++98 오브젝트가 재사용되지 않도록 `make re`로 다시 빌드합니다. Linux/macOS/FreeBSD별 실제 검증 환경은 아래 테스트 안내를 참고하세요.
 
 ### 빌드
 
@@ -95,7 +97,7 @@ make test-poller  # 실제 소켓으로 OS별 이벤트 계약 검증
 make test        # 단위 테스트와 TCP 통합 테스트
 ```
 
-TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. kqueue의 실행 검증은 macOS/FreeBSD에서 별도로 수행해야 합니다.
+TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. C++17 전환은 Linux의 GCC 13.3.0, Clang 18.1.3 + UBSan 및 Debian 기반 Docker 이미지에서 검증했습니다. macOS/FreeBSD의 C++17 네이티브 빌드와 kqueue 실행 검증은 남아 있습니다.
 
 ### Docker로 빌드·실행 (Linux 컨테이너)
 
@@ -268,6 +270,12 @@ documents/                   과제 명세 및 평가 문서
 
 ## TODO
 
+- [x] C++17 최소 전환 — 빌드·테스트 기준과 소유 포인터 변경, Linux·Docker 검증 ([설계](docs/superpowers/specs/2026-12-02-cpp17-migration-design.md), 완료: 2026-12-02)
+- [ ] 로깅 도입 — C++17 전환 후 라이브러리 기반 stdout·회전 파일 출력 및 요청·오류·예외 로그 설계와 구현
+- [ ] 소켓 자원 관리 개선 — 소유 객체의 수명에 따라 소켓을 자동으로 닫아 예외 경로의 정리 단순화
+- [ ] 시간 타입 정리 — 인증 만료 계산에 `std::chrono`의 단조 시계와 시간·기간 타입 적용
+- [ ] 인터페이스 명확화 — `override`, `= delete`, `nullptr`로 재정의·복사·널 포인터 의도 표현
+- [ ] 조회 결과 표현 개선 — 필요한 Repository 조회에서 `-1`·빈 문자열 대신 `std::optional` 도입 검토
 - [ ] 파서 계층 분리 및 추상화 — IRC 메시지 파싱과 명령별 인자 해석의 책임 정리
 - [x] Linux epoll 지원 — 소켓 이벤트 인터페이스 및 kqueue/epoll 구현 분리 (완료: 2026-12-02)
 - [ ] 채널 영속화 — 채널 설정·토픽 등 재시작 후 복원할 데이터와 저장 방식 정의

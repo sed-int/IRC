@@ -84,5 +84,5 @@ private:
 };
 }
 
-std::auto_ptr<IEventPoller> CreateEventPoller()
-{ return std::auto_ptr<IEventPoller>(new EpollPoller()); }
+std::unique_ptr<IEventPoller> CreateEventPoller()
+{ return std::make_unique<EpollPoller>(); }
