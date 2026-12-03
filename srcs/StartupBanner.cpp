@@ -25,6 +25,10 @@ void PrintStartupBanner(std::ostream& output, const RuntimeOptions& options, int
            << "  Build UTC " << Logging::Escape(info.utc) << '\n'
            << "  Mode      " << (options.developer ? "developer" : "normal") << '\n'
            << "  Listen    0.0.0.0:" << boundPort << " / " << info.poller << '\n'
+           << "  Config    " << (options.configLoaded ? Logging::Escape(options.configFile) : "built-in defaults") << '\n'
+           << "  Timeouts  register=" << options.connection.registrationTimeoutSeconds
+           << "s / idle=" << options.connection.pingIntervalSeconds << "s / pong="
+           << options.connection.pongTimeoutSeconds << "s\n"
            << "  Logging   " << Logging::LevelName(options.logging.level) << " / stdout + "
            << Logging::Escape(options.logging.file) << "\n\n";
     output.flush();

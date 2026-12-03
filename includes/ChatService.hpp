@@ -34,7 +34,8 @@ public:
     void Mode(int userId, const std::vector<std::string>& parameters);
     void Nick(int userId, const std::vector<std::string>& parameters);
     void Part(int userId, const std::vector<std::string>& parameters);
-    void Pass(int userId, const std::vector<std::string>& parameters, const std::string& password);
+    enum class PassResult { Accepted, WrongPassword, Ignored };
+    PassResult Pass(int userId, const std::vector<std::string>& parameters, const std::string& password);
     void Ping(int userId, const std::vector<std::string>& parameters);
     void Privmsg(int userId, const std::vector<std::string>& parameters, const std::string& trailing);
     void Topic(int userId, const std::vector<std::string>& parameters, const std::string& trailing);

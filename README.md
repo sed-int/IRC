@@ -74,7 +74,7 @@ make
 
 FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로 실행합니다.
 
-빌드가 완료되면 루트에 `ircserv` 실행 파일이 생성됩니다. 로깅에는 저장소에 포함된 [spdlog 1.17.0](third_party/spdlog/README.irc.md)을 사용하며, 별도 설치나 빌드 중 네트워크 접근은 필요하지 않습니다.
+빌드가 완료되면 루트에 `ircserv` 실행 파일이 생성됩니다. 로깅에는 저장소에 포함된 [spdlog 1.17.0](third_party/spdlog/README.irc.md)을 사용하며, 설정 파일 파서에는 [toml++ 3.4.0](third_party/tomlplusplus/README.irc.md)을 사용합니다. 둘 다 별도 설치나 빌드 중 네트워크 접근은 필요하지 않습니다.
 
 | 명령 | 설명 |
 | --- | --- |
@@ -97,7 +97,7 @@ make test-poller  # 실제 소켓으로 OS별 이벤트 계약 검증
 make test        # 단위·TCP 통합·로깅/배너 통합 테스트
 ```
 
-TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. C++17 전환은 Linux의 GCC 13.3.0, Clang 18.1.3 + UBSan 및 Debian 기반 Docker 이미지에서 검증했습니다. macOS/FreeBSD의 C++17 네이티브 빌드와 kqueue 실행 검증은 남아 있습니다.
+TCP 테스트에는 짧게 설정한 등록 제한 및 등록 후 PING/PONG·PASS 실패 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. C++17 전환은 Linux의 GCC 13.3.0, Clang 18.1.3 + UBSan 및 Debian 기반 Docker 이미지에서 검증했습니다. macOS/FreeBSD의 C++17 네이티브 빌드와 kqueue 실행 검증은 남아 있습니다.
 
 ### Docker로 빌드·실행 (Linux 컨테이너)
 
@@ -156,6 +156,54 @@ IRC_PASSWORD=secret IRC_ARGS='--dev --no-banner' make docker-run
 
 `port`는 서버가 연결을 기다릴 TCP 포트이고, `password`는 클라이언트 접속 시 사용할 서버 비밀번호입니다. 서버는 모든 IPv4 인터페이스에서 연결을 받습니다. 종료하려면 서버 터미널에서 `Ctrl+C`를 누릅니다. SIGTERM으로도 정상 종료할 수 있습니다.
 
+### 설정 파일과 연결 정책
+
+`ircserv.toml`을 실행 작업 디렉터리에서 자동으로 읽습니다. 파일이 없거나 일부 항목을 생략하면 `Config.hpp`의 기본값을 사용합니다. `--config PATH`로 명시한 파일은 반드시 존재해야 합니다. 파일이 있지만 문법·타입·범위가 잘못됐거나 알 수 없는 항목이 있으면 시작을 거부합니다. 설정은 재시작 시 적용합니다.
+
+```sh
+cp ircserv.example.toml ircserv.toml
+./ircserv 6667 secret
+./ircserv 6667 secret --config /etc/irc/ircserv.toml --registration-timeout 180
+```
+
+우선순위는 **기본값 → TOML 파일 → CLI 옵션**입니다. 기존 `IRC_LOG_FILE` 환경 변수는 기본 로그 경로를 제공하며 파일/CLI가 덮어쓸 수 있습니다. 상대 로그 경로는 설정 파일의 위치가 아닌 **프로세스 작업 디렉터리** 기준입니다. 포트와 서버 비밀번호는 기존 위치 인자로 전달합니다. 실제 `ircserv.toml`은 Git과 Docker 빌드 컨텍스트에 포함되지 않습니다.
+
+```toml
+[connection]
+registration_timeout = 120
+ping_interval = 120
+pong_timeout = 60
+max_pass_failures = 3
+ip_max_pass_failures = 10
+pass_failure_window = 60
+ip_ban_time = 300
+```
+
+| 설정 / CLI 옵션 | 기본값 | 동작 |
+| --- | --- | --- |
+| `registration_timeout` / `--registration-timeout` | 120초 | TCP 접속 후 등록 완료까지의 제한; 입력으로 연장하지 않음 |
+| `ping_interval` / `--ping-interval` | 120초 | 등록 후 완성된 명령 수신이 없으면 서버가 PING 전송 |
+| `pong_timeout` / `--pong-timeout` | 60초 | 해당 토큰의 PONG을 기다리는 시간; 다른 명령이나 잘못된 토큰은 연장하지 않음 |
+| `max_pass_failures` / `--max-pass-failures` | 3회 | 연결당 비밀번호 불일치 누적 시 오류 응답 후 종료 |
+| `ip_max_pass_failures` / `--ip-max-pass-failures` | 10회 | 동일 IP에서 재접속을 포함해 실패 횟수 집계 |
+| `pass_failure_window` / `--pass-failure-window` | 60초 | IP 실패 횟수를 집계하는 이동 시간 창 |
+| `ip_ban_time` / `--ip-ban-time` | 300초 | IP 실패 한도 도달 시 신규 연결 차단 기간 |
+
+시간은 정수 초(1~86400), 횟수는 1~1000을 받습니다. 서버의 PING은 `PING :token` 형식이며, `PONG token`, `PONG :token`, `PONG server :token`으로 응답할 수 있습니다. PONG 제한은 PING을 송신 큐에 넣은 시점부터 시작하므로 출력이 정체된 연결도 만료될 수 있습니다.
+
+IP 차단은 이미 등록된 정상 사용자를 끊지 않습니다. 서버 비밀번호가 틀린 PASS만 집계하며 누락 인자나 이미 PASS를 통과한 연결의 중복 PASS는 집계하지 않습니다. 차단 상태는 메모리에만 유지되어 서버 재시작 시 초기화됩니다. 공유 IP/NAT에서는 여러 사용자의 실패가 합산되므로 운영 환경에 맞게 조절하세요. 기본값은 RFC 강제값이 아닌 프로젝트 운영 정책입니다.
+
+로깅은 `[logging]`의 `level`, `file`, `max_file_bytes`, `backups`, 실행 화면은 `[runtime]`의 `developer`, `banner`, `color`로 설정합니다. 전체 예제는 [ircserv.example.toml](ircserv.example.toml)을 참고하세요. 파일에 명시한 로그 레벨도 `--dev`의 기본 DEBUG보다 우선하며, CLI `--log-level`로 다시 덮어쓸 수 있습니다.
+
+Docker에서는 설정 파일을 읽기 전용으로 연결합니다. 파일 로그를 기존 볼륨에 보존하려면 `[logging] file`을 `/var/log/irc/ircserv.log`로 설정하세요.
+
+```sh
+docker run --rm --name ft-irc -p 127.0.0.1:6667:6667 \
+  --mount "type=bind,src=$(pwd)/ircserv.toml,dst=/etc/irc/ircserv.toml,readonly" \
+  -v ft-irc-logs:/var/log/irc \
+  ft-irc:local 6667 secret --config /etc/irc/ircserv.toml
+```
+
 ### 실행 옵션과 로그
 
 시작 시 픽셀 아트와 버전, Git 리비전, UTC 빌드 시각, 실행 모드, 포트, Poller, 로그 경로를 표시합니다. 배너는 소켓 준비가 끝난 뒤 stdout에만 출력합니다.
@@ -199,7 +247,7 @@ IRC 클라이언트의 서버 연결 설정에 다음 값을 입력합니다.
 | 사용자 이름 | `alice` |
 | TLS/SSL | 사용 안 함 |
 
-다른 컴퓨터에서 접속할 때는 서버 주소를 실행 중인 컴퓨터의 IP로 바꿉니다. 이 구현은 접속 후 **10초 안에 인증과 사용자 등록을 완료하지 않으면** 연결을 종료합니다.
+다른 컴퓨터에서 접속할 때는 서버 주소를 실행 중인 컴퓨터의 IP로 바꿉니다. 이 구현은 접속 후 **기본 120초 안에 인증과 사용자 등록을 완료하지 않으면** 연결을 종료합니다.
 
 ### 3. 채널에서 대화
 
@@ -298,6 +346,8 @@ srcs/
     Poller/                  Linux epoll / macOS·FreeBSD kqueue 구현
     Message/                 IRC 메시지 데이터와 공통 파싱 로직
 third_party/spdlog/           고정 버전 로깅 라이브러리와 라이선스
+third_party/tomlplusplus/     고정 버전 TOML 파서와 라이선스
+ircserv.example.toml          연결 정책·로깅·실행 설정 예제
 scripts/                     빌드 메타데이터 생성
 tests/                       단위·TCP 통합·로깅/배너 테스트
 docs/superpowers/            리팩터링 설계·구현 계획과 검증 기록
@@ -309,6 +359,8 @@ documents/                   과제 명세 및 평가 문서
 과제 요구사항은 [한국어 명세](documents/ko.subject.pdf)와 [영어 명세](documents/en.subject.pdf)에서 확인할 수 있습니다.
 
 ## TODO
+
+- [x] TOML 설정과 연결 정책 — 등록 제한 120초, 독립 PING/PONG 제한, 반복 PASS 실패 제한 ([설계](docs/superpowers/specs/2026-12-03-connection-policy-design.md), 완료: 2026-12-03)
 
 - [x] C++17 최소 전환 — 빌드·테스트 기준과 소유 포인터 변경, Linux·Docker 검증 ([설계](docs/superpowers/specs/2026-12-02-cpp17-migration-design.md), 완료: 2026-12-02)
 - [x] 로깅·시작 배너 — spdlog 동기식 stdout·회전 파일, 요청·오류·예외 로그, 빌드 정보와 실행 옵션 ([설계](docs/superpowers/specs/2026-12-02-logging-banner-design.md), 완료: 2026-12-03)

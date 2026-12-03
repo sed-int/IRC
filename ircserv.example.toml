@@ -1,0 +1,21 @@
+# Copy to ircserv.toml in the process working directory, or pass --config PATH.
+# Missing fields use built-in defaults. CLI flags override this file.
+[connection]
+registration_timeout = 120 # seconds from TCP accept to completed registration
+ping_interval = 120 # idle seconds after registration before sending PING
+pong_timeout = 60 # seconds to receive the matching PONG
+max_pass_failures = 3 # per connection
+ip_max_pass_failures = 10 # across connections from the same IP
+pass_failure_window = 60 # sliding window, seconds
+ip_ban_time = 300 # reject new connections; existing registered users remain online
+
+[logging]
+level = "info"
+file = "logs/ircserv.log" # Docker: /var/log/irc/ircserv.log
+max_file_bytes = 10485760
+backups = 4
+
+[runtime]
+developer = false
+banner = true
+color = true # Still requires a TTY and no NO_COLOR environment variable

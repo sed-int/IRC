@@ -29,6 +29,7 @@ std::string read(const std::filesystem::path& path) {
 
 int main(int argc, char** argv) {
     assert(argc == 2);
+    std::filesystem::current_path(argv[1]);
     setenv("IRC_LOG_FILE", "environment.log", 1);
     assert(parse({"ircserv", "6667", "secret"}).logging.file == "environment.log");
     assert(parse({"ircserv", "6667", "secret", "--log-file", "override.log"}).logging.file == "override.log");

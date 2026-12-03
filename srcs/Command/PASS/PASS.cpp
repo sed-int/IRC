@@ -8,7 +8,9 @@ PassCommand::PassCommand(ChatService& chat, Server& server)
 
 void PassCommand::Execute(const Message& message)
 {
-    mChat.Pass(message.GetUserId(), message.GetParameters(), mServer.GetServerPassword());
+    const auto result = mChat.Pass(message.GetUserId(), message.GetParameters(), mServer.GetServerPassword());
+    if (result == ChatService::PassResult::WrongPassword)
+        mServer.RecordPassFailure(message.GetUserId());
     if (mChat.IsUserAuthorized(message.GetUserId()))
         mServer.AuthorizeUser(message.GetUserId());
 }

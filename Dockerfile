@@ -25,6 +25,8 @@ RUN apt-get update \
 
 COPY --from=build /build/ircserv /usr/local/bin/ircserv
 COPY third_party/spdlog/LICENSE /usr/share/licenses/ircserv/LICENSE.spdlog
+COPY third_party/tomlplusplus/LICENSE /usr/share/licenses/ircserv/LICENSE.tomlplusplus
+COPY ircserv.example.toml /etc/irc/ircserv.example.toml
 COPY third_party/spdlog/include/spdlog/fmt/bundled/format.h /usr/share/licenses/ircserv/fmt-format.h
 ENV IRC_LOG_FILE=/var/log/irc/ircserv.log
 USER 10001:10001

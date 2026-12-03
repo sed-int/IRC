@@ -11,3 +11,4 @@ compile_flags.txt
 /.build/
 /logs/
 __pycache__/
+/ircserv.toml

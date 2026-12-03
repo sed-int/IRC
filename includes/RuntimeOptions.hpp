@@ -1,16 +1,14 @@
 #pragma once
 #include <string>
-#include "Logger.hpp"
+#include "Config.hpp"
 
-struct RuntimeOptions {
+struct RuntimeOptions : AppConfig {
     enum class Action { Run, Help, Version };
     Action action = Action::Run;
     int port = 0;
     std::string password;
-    bool developer = false;
-    bool banner = true;
-    bool color = false;
-    Logging::Config logging;
+    std::string configFile = "ircserv.toml";
+    bool configLoaded = false;
 };
 RuntimeOptions ParseRuntimeOptions(int argc, char* argv[]);
 const char* RuntimeUsage();

@@ -1,2 +1,3 @@
 # Preserve upstream sources byte-for-byte and collapse vendored code in GitHub diffs.
 third_party/spdlog/** linguist-vendored=true -whitespace
+third_party/tomlplusplus/** linguist-vendored=true -whitespace

@@ -7,5 +7,8 @@ PingCommand::PingCommand(ChatService& chat)
 
 void PingCommand::Execute(const Message& message)
 {
-    mChat.Ping(message.GetUserId(), message.GetParameters());
+    auto parameters = message.GetParameters();
+    if (parameters.empty() && !message.GetTrailing().empty())
+        parameters.push_back(message.GetTrailing().substr(1));
+    mChat.Ping(message.GetUserId(), parameters);
 }

@@ -3,6 +3,7 @@
 !Dockerfile
 !Makefile
 !VERSION
+!ircserv.example.toml
 !scripts/
 !scripts/**
 !third_party/
