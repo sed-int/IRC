@@ -126,6 +126,14 @@ class ConnectionTests(unittest.TestCase):
         client.send('NICK alice\r\nUSER alice 0 * :Alice')
         client.expect(' 001 ')
 
+    def test_pass_limit_flushes_error_after_client_write_half_close(self):
+        client = self.start('--max-pass-failures', '1')
+        client.send('PASS wrong')
+        client.socket.shutdown(socket.SHUT_WR)
+        client.expect(' 464 ')
+        client.expect('ERROR :')
+        self.eof(client)
+
     def test_ip_ban_survives_reconnect_then_expires_without_killing_registered_users(self):
         good = self.start(config='[connection]\nmax_pass_failures=1\nip_max_pass_failures=2\npass_failure_window=5\nip_ban_time=1\n')
         good.register('good')

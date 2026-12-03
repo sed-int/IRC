@@ -38,14 +38,21 @@
 - [x] RED: clock boundary/state cancellation and TCP PING/PONG + PASS closure/ban fixtures.
 - [x] Implement approved policy and CLI/config fields, structured logs, related PING/PONG token handling.
 - [x] GREEN: full GCC/Clang UBSan/poller and Docker configuration smoke tests.
-- [ ] Independent branch review; address findings, fetch/rebase latest main, submit one PR.
+- [x] Independent branch review and findings addressed. Integration: fetch/rebase latest main and submit one PR.
 
 ## 검증 기록
 
 - Config 테스트 RED: `RuntimeOptions.connection` 미구현으로 컴파일 실패 → 기본값·TOML·CLI 우선순위 테스트 GREEN.
 - 정책 테스트 RED: ConnectionPolicy 미구현으로 컴파일 실패 → 시간 경계·FD 재사용·잘못된 PONG·IP 이동 창·차단 만료·추적 용량 테스트 GREEN.
 - 기존 PR #8 바이너리에서 PING/PONG 옵션 미지원 및 PASS 횟수 제한 부재를 재현한 뒤 새 TCP 테스트 7개 GREEN.
-- GCC `make test test-poller`: 단위 실행 파일 7개, 빌드 정보 4개, 서버 EOF/error 회귀, 기존 TCP 18개, 관측 8개, 연결 정책 TCP 7개, Poller 5개 통과.
-- Clang + UBSan: 단위·메타데이터·서버 이벤트·TCP 18개·관측 8개·연결 정책 7개 통과.
+- GCC `make test test-poller`: 단위 실행 파일 7개, 빌드 정보 4개, 서버 EOF/error 회귀, 기존 TCP 18개, 관측 8개, 연결 정책 TCP 8개, Poller 5개 통과.
+- Clang + UBSan: 단위·메타데이터·서버 이벤트·TCP 18개·관측 8개·연결 정책 8개 통과.
 - macOS/FreeBSD 네이티브 빌드·실행은 환경 부재로 미검증.
 - Docker: 이미지 빌드, UID 10001, 읽기 전용 TOML mount, CLI override, 등록 만료, PASS 제한, colon PING, 파일 로그 검증 통과. 테스트 컨테이너·볼륨 정리.
+
+## 독립 리뷰 보완
+
+- 등록 완료를 승인하는 순간과 각 명령 dispatch 직전에 만료 시각을 확인한다. 만료 시각과 정확히 같은 등록 요청은 실패하는 단위 테스트로 RED→GREEN을 확인했다.
+- PASS 실패 종료 중 읽기 방향 EOF만 발생하면 송신은 계속 가능하므로 마지막 464/ERROR를 비차단으로 배출한다. 실제 TCP shutdown(SHUT_WR) 회귀로 RED→GREEN 검증했다.
+- trailing 인자의 마지막 공백도 그대로 보존한다. 끝 공백 0/1/2개와 빈 인자 테스트로 RED→GREEN 확인했다. 이는 메시지 데이터 및 정확한 PONG 비교에 영향을 주므로 중요 수정으로 분류했다.
+- 미검증 범위는 macOS/FreeBSD 네이티브 실행이다. toml++ 내부 전수 리뷰는 수행하지 않았으며 고정 아카이브의 헤더/라이선스 일치와 실제 설정 파싱을 검증했다.

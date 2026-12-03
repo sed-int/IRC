@@ -72,8 +72,11 @@ bool	Message::ParseMessage(int userId, std::string& message)
 			if (token[0] == ':')
 			{
                 mTrailing = token;
-                std::string remainder;
-                if (std::getline(iss2, remainder)) mTrailing += " " + remainder;
+                if (!iss2.eof()) {
+                    std::string remainder;
+                    std::getline(iss2, remainder);
+                    mTrailing += " " + remainder;
+                }
 				break;
 			}
 			else

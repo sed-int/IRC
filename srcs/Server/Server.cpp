@@ -162,10 +162,10 @@ void Server::waitEvent(void)
         }
         if (!mClientFds.count(fd)) continue;
         if (mPolicy.IsClosing(fd)) {
-            if (event.error || event.peerClosed) {
+            if (event.error) {
                 const auto reason = mPolicy.CloseReason(fd);
                 CloseClientConnection(fd, reason.c_str());
-            } else if (event.writable) handleWrite(fd);
+            } else if (event.writable || event.peerClosed) handleWrite(fd);
             continue;
         }
         if (event.peerClosed)
@@ -305,11 +305,19 @@ void Server::executeCommand(int userId, std::string message)
             {"user_id", std::to_string(userId)}, {"bytes", std::to_string(message.size())}});
         return;
     }
-    mPolicy.Activity(mUsers.GetSocketIdByUserId(userId), MonotonicMilliseconds());
     const bool authorized = mUsers.IsUserAuthorized(userId);
     Logging::Write(Logging::Level::Info, "request_received", {
         {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()},
         {"bytes", std::to_string(message.size())}});
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    const auto now = MonotonicMilliseconds();
+    if (mPolicy.DeadlineExpired(fd, now)) {
+        const char* reason = authorized ? "pong_timeout" : "auth_timeout";
+        Logging::Write(Logging::Level::Warn, reason, {{"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+        CloseClientConnection(fd, reason);
+        return;
+    }
+    mPolicy.Activity(fd, now);
     if (!mCommands.Dispatch(parser))
         Logging::Write(Logging::Level::Warn, "unknown_command", {
             {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()}});
@@ -353,7 +361,11 @@ void	Server::handleWrite(int clientFd)
 
 void Server::AuthorizeUser(int userId)
 {
-    mPolicy.Registered(mUsers.GetSocketIdByUserId(userId), MonotonicMilliseconds());
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    if (!mPolicy.Registered(fd, MonotonicMilliseconds())) {
+        Logging::Write(Logging::Level::Warn, "auth_timeout", {{"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+        CloseClientConnection(fd, "auth_timeout");
+    }
 }
 
 void Server::ReceivePong(int userId, const std::string& token)

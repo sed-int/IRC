@@ -15,11 +15,19 @@ void ConnectionPolicy::Open(int fd, const std::string& ip, uint64_t now) {
     connections_[fd] = std::move(state);
 }
 void ConnectionPolicy::Close(int fd) { connections_.erase(fd); }
-void ConnectionPolicy::Registered(int fd, uint64_t now) {
+bool ConnectionPolicy::Registered(int fd, uint64_t now) {
     auto it = connections_.find(fd);
-    if (it == connections_.end() || it->second.registered || IsClosing(fd)) return;
+    if (it == connections_.end() || IsClosing(fd)) return false;
+    if (it->second.registered) return true;
+    if (now >= it->second.deadline) return false;
     it->second.registered = true;
     it->second.deadline = now + milliseconds(config_.pingIntervalSeconds);
+    return true;
+}
+bool ConnectionPolicy::DeadlineExpired(int fd, uint64_t now) const {
+    auto it = connections_.find(fd);
+    return it != connections_.end() && !IsClosing(fd) && now >= it->second.deadline
+        && (!it->second.registered || !it->second.token.empty());
 }
 void ConnectionPolicy::Activity(int fd, uint64_t now) {
     auto it = connections_.find(fd);

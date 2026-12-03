@@ -5,6 +5,16 @@
 int main() {
     ConnectionConfig config;
     ConnectionPolicy policy(config);
+    ConnectionPolicy boundary(config);
+    boundary.Open(40, "deadline", 10);
+    assert(!boundary.DeadlineExpired(40, 120009));
+    assert(boundary.DeadlineExpired(40, 120010));
+    assert(!boundary.Registered(40, 120010));
+    assert(boundary.Due(120010).size() == 1);
+    assert(boundary.Due(120010)[0].kind == ConnectionPolicy::Kind::RegistrationTimeout);
+    boundary.Close(40);
+    boundary.Open(40, "deadline", 10);
+    assert(boundary.Registered(40, 120009));
     policy.Open(10, "a", 1000);
     policy.Activity(10, 120998); // Pre-registration traffic cannot extend the deadline.
     assert(policy.Due(120999).empty());

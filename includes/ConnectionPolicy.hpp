@@ -15,7 +15,8 @@ public:
     explicit ConnectionPolicy(const ConnectionConfig& config) : config_(config) {}
     void Open(int fd, const std::string& ip, uint64_t now);
     void Close(int fd);
-    void Registered(int fd, uint64_t now);
+    bool Registered(int fd, uint64_t now);
+    bool DeadlineExpired(int fd, uint64_t now) const;
     void Activity(int fd, uint64_t now);
     bool Pong(int fd, const std::string& token, uint64_t now);
     Failure FailedPass(int fd, uint64_t now);
