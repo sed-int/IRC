@@ -86,7 +86,10 @@ void testErrorsDoNotPoisonPoller()
     SocketPair sockets;
     std::unique_ptr<IEventPoller> poller = CreateEventPoller();
     bool threw = false;
-    try { poller->Add(-1); } catch (const std::exception&) { threw = true; }
+    try { poller->Add(-1); } catch (const std::exception& error) {
+        threw = true;
+        assert(std::string(error.what()).find("fd=-1") != std::string::npos);
+    }
     assert(threw);
     threw = false;
     try { poller->SetWriteEnabled(sockets.fd[0], true); }

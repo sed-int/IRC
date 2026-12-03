@@ -58,7 +58,7 @@ PRIVMSG #general :Hello everyone!
 - Linux, macOS 또는 FreeBSD
 - C++17을 지원하는 C++ 컴파일러와 표준 라이브러리 (`c++`)
 - GNU make (Linux/macOS: `make`, FreeBSD: `gmake`)
-- 테스트 실행 시 Python 3
+- 빌드 정보 생성 및 테스트 실행용 Python 3
 
 Linux에서는 `<sys/epoll.h>`, macOS/FreeBSD에서는 `<sys/event.h>`를 사용하며, 빌드가 현재 OS에 맞는 구현을 선택합니다.
 
@@ -74,7 +74,7 @@ make
 
 FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로 실행합니다.
 
-빌드가 완료되면 루트에 `ircserv` 실행 파일이 생성됩니다. 별도의 외부 라이브러리는 필요하지 않습니다.
+빌드가 완료되면 루트에 `ircserv` 실행 파일이 생성됩니다. 로깅에는 저장소에 포함된 [spdlog 1.17.0](third_party/spdlog/README.irc.md)을 사용하며, 별도 설치나 빌드 중 네트워크 접근은 필요하지 않습니다.
 
 | 명령 | 설명 |
 | --- | --- |
@@ -84,7 +84,7 @@ FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로
 | `make clean` | 오브젝트 파일 삭제 |
 | `make fclean` | 오브젝트 파일과 실행 파일 삭제 |
 | `make re` | 전체 재빌드 |
-| `make lre` | 송수신 로그를 활성화해 전체 재빌드 |
+| `make logon` / `make lre` | 빌드 / 전체 재빌드 후 `--dev` 사용 안내 (이전 명령 호환) |
 | `make help` | 빌드·테스트·Docker 명령 안내 |
 
 `linux`와 `bsd`는 실행 중인 OS를 확인하는 네이티브 빌드 타깃입니다. 다른 OS용 바이너리를 만드는 크로스 컴파일 타깃은 아닙니다. Linux 호스트에서 `make bsd`를 실행하면 안내 메시지와 함께 실패합니다.
@@ -92,9 +92,9 @@ FreeBSD에서는 GNU make를 설치한 뒤 아래의 `make` 명령을 `gmake`로
 ### 테스트
 
 ```sh
-make test-unit    # 저장소, 디스패처, 송신 큐, 인증 만료 계산
+make test-unit    # 저장소, 디스패처, 송신 큐, 인증 만료, 로깅·옵션·빌드 정보
 make test-poller  # 실제 소켓으로 OS별 이벤트 계약 검증
-make test        # 단위 테스트와 TCP 통합 테스트
+make test        # 단위·TCP 통합·로깅/배너 통합 테스트
 ```
 
 TCP 테스트에는 실제 10초 인증 제한 검증과 느린 수신자에 대한 송신 검증이 포함됩니다. C++17 전환은 Linux의 GCC 13.3.0, Clang 18.1.3 + UBSan 및 Debian 기반 Docker 이미지에서 검증했습니다. macOS/FreeBSD의 C++17 네이티브 빌드와 kqueue 실행 검증은 남아 있습니다.
@@ -119,6 +119,8 @@ make docker-stop
 | `DOCKER` | `docker` | 컨테이너 CLI |
 | `DOCKER_IMAGE` | `ft-irc:local` | 빌드·실행할 이미지 이름 |
 | `DOCKER_CONTAINER` | `ft-irc` | 실행·로그 조회·중지할 컨테이너 이름 |
+| `DOCKER_LOG_VOLUME` | `ft-irc-logs` | 재시작 후에도 보존할 로그 볼륨 |
+| `IRC_ARGS` | 없음 | 추가 실행 옵션, 예: `--dev --no-banner` (공백으로 분리) |
 | `DOCKER_BIND` | `127.0.0.1` | 호스트에서 접속을 받을 IP (`0.0.0.0`이면 외부 접속 허용) |
 | `HOST_PORT` | `6667` | 호스트에서 접속할 포트 |
 | `IRC_PORT` | `6667` | 컨테이너 내부 서버 포트 |
@@ -131,6 +133,12 @@ make docker-stop DOCKER_CONTAINER=irc-dev
 ```
 
 `docker-stop`의 SIGTERM은 정상 종료로 처리합니다. 컨테이너는 `--rm`으로 실행되어 종료 시 자동 삭제되며, 같은 `docker-run` 명령으로 다시 시작할 수 있습니다. 컨테이너 이름을 변경했다면 로그 조회와 중지에도 같은 이름을 지정합니다.
+
+로그 파일은 컨테이너의 `/var/log/irc/ircserv.log`에 기록합니다. `make docker-run`은 이 디렉터리에 이름 있는 볼륨을 연결하므로 컨테이너를 중지·재생성해도 파일이 남습니다. 서버를 여러 개 띄울 때는 각각 다른 `DOCKER_LOG_VOLUME`을 지정하세요. 직접 `docker run`을 사용한다면 로그를 보존할 볼륨을 연결해야 합니다.
+
+```sh
+IRC_PASSWORD=secret IRC_ARGS='--dev --no-banner' make docker-run
+```
 
 ## 사용법
 
@@ -147,6 +155,36 @@ make docker-stop DOCKER_CONTAINER=irc-dev
 ```
 
 `port`는 서버가 연결을 기다릴 TCP 포트이고, `password`는 클라이언트 접속 시 사용할 서버 비밀번호입니다. 서버는 모든 IPv4 인터페이스에서 연결을 받습니다. 종료하려면 서버 터미널에서 `Ctrl+C`를 누릅니다. SIGTERM으로도 정상 종료할 수 있습니다.
+
+### 실행 옵션과 로그
+
+시작 시 픽셀 아트와 버전, Git 리비전, UTC 빌드 시각, 실행 모드, 포트, Poller, 로그 경로를 표시합니다. 배너는 소켓 준비가 끝난 뒤 stdout에만 출력합니다.
+
+```sh
+./ircserv --help
+./ircserv --version
+./ircserv 6667 secret --dev
+./ircserv 6667 secret --log-level warn --log-file logs/production.log --no-banner
+```
+
+| 옵션 | 동작 / 기본값 |
+| --- | --- |
+| `--help`, `-h` / `--version` | 도움말 / 빌드 정보만 출력하고 종료 (로그 파일·소켓 생성 없음) |
+| `--dev` | 개발자 모드, 기본 로그 레벨 `debug` |
+| `--log-level LEVEL` | `trace`, `debug`, `info`, `warn`, `error`, `critical`; 기본 `info`, `--dev`보다 우선 |
+| `--log-file PATH` | `IRC_LOG_FILE` 환경 변수 또는 `logs/ircserv.log`; 옵션이 환경 변수보다 우선 |
+| `--log-max-size BYTES` | 파일 회전 기준, 기본 10 MiB (`10485760`) |
+| `--log-backups COUNT` | 보관할 이전 파일 수, 기본 4 (현재 파일 포함 총 5개), 범위 1~100 |
+| `--no-banner` | 시작 아트와 요약 숨김 |
+| `--no-color` | ANSI 색상 제거; `NO_COLOR` 환경 변수나 비 TTY 출력에서도 색상 없음 |
+
+옵션은 `<port> <password>` 앞이나 뒤에 둘 수 있습니다. 포트 바로 다음 값은 `-`로 시작해도 비밀번호로 처리합니다. 개발자 모드는 로그 상세도를 바꾸며 인증·프로토콜 동작은 바꾸지 않습니다.
+
+로그는 **동기식**으로 stdout과 회전 파일에 함께 기록합니다. 느린 출력 장치에서는 이벤트 루프도 기다릴 수 있습니다. UTC 시각, 레벨, PID와 `event="..."` 필드로 시작·종료, 연결, 요청 명령, 인증, 프로토콜 오류, 소켓 오류와 예외를 추적합니다. `debug`는 송수신 바이트 수와 큐 정보를 더합니다. 현재 `trace` 전용 이벤트는 없으며 `debug` 이상의 기록을 모두 포함합니다.
+
+비밀번호, 채널 키, 메시지 본문과 원시 송수신 데이터는 기록하지 않습니다. 필드의 제어 문자와 비 ASCII 바이트는 `\xHH`로 이스케이프하고 길이를 제한합니다. 기존 `LOG_ON` 원문 출력은 제거했습니다. `info` 이상은 즉시 flush하고 정상 종료 시 남은 로그를 flush하지만, 정전까지 보장하는 `fsync`는 수행하지 않습니다. 로그 파일을 처음 열지 못하면 시작을 거부하고 stderr로 알립니다. 실행 중 sink 오류는 spdlog의 제한된 stderr 진단으로 알리며 정상 출력 경로와 서버 처리를 계속합니다.
+
+버전은 `VERSION` 파일에서 관리합니다. 빌드 시 Git 리비전과 수정 여부(`-dirty`)를 포함하며, Git 정보가 없는 소스 배포본은 `unknown`을 사용합니다. 배포 빌드는 `make VERSION=0.1.0 REVISION=<revision>`으로 지정할 수 있고, `SOURCE_DATE_EPOCH` 환경 변수로 UTC 빌드 시각을 고정할 수 있습니다. 변경 없는 빌드에서는 시각과 생성 헤더를 유지합니다. `make docker-build`도 버전과 리비전을 이미지 빌드에 전달합니다.
 
 ### 2. 클라이언트 접속
 
@@ -259,7 +297,9 @@ srcs/
   Server/                    소켓, 공통 이벤트 루프, 인증 만료, 송신 큐 및 SocketMessageSender
     Poller/                  Linux epoll / macOS·FreeBSD kqueue 구현
     Message/                 IRC 메시지 데이터와 공통 파싱 로직
-tests/                       저장소·전송·디스패처 단위 테스트 및 TCP 통합 테스트
+third_party/spdlog/           고정 버전 로깅 라이브러리와 라이선스
+scripts/                     빌드 메타데이터 생성
+tests/                       단위·TCP 통합·로깅/배너 테스트
 docs/superpowers/            리팩터링 설계·구현 계획과 검증 기록
 documents/                   과제 명세 및 평가 문서
 ```
@@ -271,7 +311,7 @@ documents/                   과제 명세 및 평가 문서
 ## TODO
 
 - [x] C++17 최소 전환 — 빌드·테스트 기준과 소유 포인터 변경, Linux·Docker 검증 ([설계](docs/superpowers/specs/2026-12-02-cpp17-migration-design.md), 완료: 2026-12-02)
-- [ ] 로깅 도입 — C++17 전환 후 라이브러리 기반 stdout·회전 파일 출력 및 요청·오류·예외 로그 설계와 구현
+- [x] 로깅·시작 배너 — spdlog 동기식 stdout·회전 파일, 요청·오류·예외 로그, 빌드 정보와 실행 옵션 ([설계](docs/superpowers/specs/2026-12-02-logging-banner-design.md), 완료: 2026-12-03)
 - [ ] 소켓 자원 관리 개선 — 소유 객체의 수명에 따라 소켓을 자동으로 닫아 예외 경로의 정리 단순화
 - [ ] 시간 타입 정리 — 인증 만료 계산에 `std::chrono`의 단조 시계와 시간·기간 타입 적용
 - [ ] 인터페이스 명확화 — `override`, `= delete`, `nullptr`로 재정의·복사·널 포인터 의도 표현

@@ -3,21 +3,28 @@
 CXX			= c++
 
 COMMONFLAGS	=
-CXXFLAGS	= $(COMMONFLAGS) -Wall -Wextra -Werror -std=c++17 -O2 $(LOG_ON_FLAG)
-LDFLAGS		= $(COMMONFLAGS)
+CXXFLAGS	= $(COMMONFLAGS) -Wall -Wextra -Werror -std=c++17 -O2
+LDFLAGS		= $(COMMONFLAGS) -pthread
 
 NAME	= ircserv
 INCLUDE	= includes/
+CPPFLAGS = -I$(INCLUDE) -I.build -isystem third_party/spdlog/include
+PYTHON ?= python3
+VERSION ?= $(shell cat VERSION)
+REVISION ?=
+.DEFAULT_GOAL := all
 
 #docker========================================================================
 
 DOCKER ?= docker
 DOCKER_IMAGE ?= ft-irc:local
 DOCKER_CONTAINER ?= ft-irc
+DOCKER_LOG_VOLUME ?= ft-irc-logs
 DOCKER_BIND ?= 127.0.0.1
 HOST_PORT ?= 6667
 IRC_PORT ?= 6667
 export IRC_PASSWORD
+export IRC_ARGS
 
 #sources=======================================================================
 
@@ -31,6 +38,10 @@ $(error Unsupported operating system: $(HOST_OS))
 endif
 
 SRCS	= srcs/main.cpp \
+          srcs/RuntimeOptions.cpp \
+          srcs/Logger.cpp \
+          srcs/BuildInfo.cpp \
+          srcs/StartupBanner.cpp \
           $(POLLER_SRC) \
           srcs/Server/ConnectionDeadlines.cpp \
           srcs/Server/MonotonicClock.cpp \
@@ -76,11 +87,6 @@ DEPS = $(OBJS:.o=.d)
 
 TARGET_OBJS = $(OBJS)
 
-ifdef LOG_ON
-	LOG_ON_FLAG = -DLOG_ON
-else
-endif
-
 #rules=========================================================================
 
 .PHONY: all
@@ -101,12 +107,23 @@ $(NAME) : $(TARGET_OBJS)
 
 .PHONY: logon
 logon :
-	$(MAKE) $(NAME) LOG_ON=0
+	$(MAKE) $(NAME)
+	@echo 'Use ./ircserv <port> <password> --dev for debug logging.'
 
 #const options=================================================================
 
 %.o : %.cpp
-	$(CXX) $(CXXFLAGS) -MMD -MP -I$(INCLUDE) -c $< -o $@
+	$(CXX) $(CXXFLAGS) $(CPPFLAGS) -pthread -MMD -MP -c $< -o $@
+
+.PHONY: FORCE prepare-build-info
+FORCE:
+
+prepare-build-info: .build/BuildInfo.generated.hpp
+
+.build/BuildInfo.generated.hpp: FORCE
+	@$(PYTHON) scripts/generate_build_info.py --version "$(VERSION)" --revision "$(REVISION)"
+
+srcs/BuildInfo.o: .build/BuildInfo.generated.hpp
 
 .PHONY: clean
 clean :
@@ -147,13 +164,15 @@ print-poller-source:
 
 .PHONY: docker-build docker-run docker-stop docker-logs help
 docker-build:
-	$(DOCKER) build -t "$(DOCKER_IMAGE)" .
+	$(DOCKER) build --build-arg IRC_REVISION="$(if $(REVISION),$(REVISION),$(shell $(PYTHON) scripts/generate_build_info.py --print-revision))" \
+		--build-arg IRC_VERSION="$(VERSION)" --build-arg SOURCE_DATE_EPOCH -t "$(DOCKER_IMAGE)" .
 
 docker-run:
 	@test -n "$$IRC_PASSWORD" || { echo "Set IRC_PASSWORD before running the container." >&2; exit 1; }
 	@$(DOCKER) run --rm -d --name "$(DOCKER_CONTAINER)" \
 		-p "$(DOCKER_BIND):$(HOST_PORT):$(IRC_PORT)" \
-		"$(DOCKER_IMAGE)" "$(IRC_PORT)" "$$IRC_PASSWORD"
+		-v "$(DOCKER_LOG_VOLUME):/var/log/irc" \
+		"$(DOCKER_IMAGE)" "$(IRC_PORT)" "$$IRC_PASSWORD" $$IRC_ARGS
 
 docker-stop:
 	$(DOCKER) stop "$(DOCKER_CONTAINER)"
@@ -173,4 +192,5 @@ help:
 		'IRC_PASSWORD=secret make docker-run  Start an existing image in the background' \
 		'make docker-logs Show container logs' \
 		'make docker-stop Stop and automatically remove the container' \
-		'Docker overrides: DOCKER DOCKER_IMAGE DOCKER_CONTAINER DOCKER_BIND HOST_PORT IRC_PORT'
+		'Runtime: ./ircserv --help | --version | <port> <password> --dev' \
+		'Docker overrides: DOCKER DOCKER_IMAGE DOCKER_CONTAINER DOCKER_LOG_VOLUME DOCKER_BIND HOST_PORT IRC_PORT IRC_ARGS'

@@ -7,6 +7,7 @@ import socket
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import unittest
 
@@ -51,11 +52,13 @@ class Client:
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='irc-integration-')
+        self.addCleanup(self.temp.cleanup)
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             self.port = probe.getsockname()[1]
         self.process = subprocess.Popen([BINARY, str(self.port), 'secret'],
-                                        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                                        cwd=self.temp.name, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         self.clients = []
         deadline = time.monotonic() + 3
         while True:
@@ -208,7 +211,8 @@ class ServerTests(unittest.TestCase):
         self.alice.expect('PONG')
 
     def test_busy_port_fails_without_stopping_existing_server(self):
-        attempt = subprocess.run([BINARY, str(self.port), 'secret'], capture_output=True, timeout=3)
+        attempt = subprocess.run([BINARY, str(self.port), 'secret', '--log-file', 'failed.log'],
+                                 cwd=self.temp.name, capture_output=True, timeout=3)
         self.assertEqual(attempt.returncode, 1)
         self.assertIn(b'Bind failed', attempt.stderr)
         self.alice.send('PING alive')

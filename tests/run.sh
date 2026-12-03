@@ -13,27 +13,37 @@ if [ "${1:-}" = "--poller" ]; then
     exit 0
 fi
 repositories="srcs/Repository/InMemoryUserRepository.cpp srcs/Repository/InMemoryChannelRepository.cpp"
+python3 tests/build_info_test.py
+"${MAKE:-make}" -s prepare-build-info
+includes="-Iincludes -I.build -isystem third_party/spdlog/include -pthread"
+$compiler $flags $includes -c srcs/Logger.cpp -o "$build_dir/logger.o"
+logger="$build_dir/logger.o"
 # Intentional splitting: compiler flags and source lists are shell words.
-$compiler $flags -Iincludes tests/core_test.cpp $repositories \
-    srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp -o "$build_dir/core"
+$compiler $flags $includes tests/core_test.cpp $repositories \
+    srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp "$logger" -o "$build_dir/core"
 "$build_dir/core"
 $compiler $flags -Iincludes tests/dispatcher_test.cpp srcs/Command/CommandDispatcher.cpp \
     srcs/Server/Message/Message.cpp -o "$build_dir/dispatcher"
 "$build_dir/dispatcher"
-$compiler $flags -Iincludes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
-    srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp -o "$build_dir/sender"
+$compiler $flags $includes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
+    srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp "$logger" -o "$build_dir/sender"
 "$build_dir/sender"
 $compiler $flags -Iincludes tests/deadlines_test.cpp srcs/Server/ConnectionDeadlines.cpp \
     -o "$build_dir/deadlines"
 "$build_dir/deadlines"
+$compiler $flags $includes tests/runtime_test.cpp srcs/RuntimeOptions.cpp \
+    srcs/BuildInfo.cpp srcs/StartupBanner.cpp "$logger" -o "$build_dir/runtime"
+"$build_dir/runtime" "$build_dir" > "$build_dir/runtime.log"
+tail -n 1 "$build_dir/runtime.log"
 if [ "${1:-}" != "--unit" ]; then
     sources=$("${MAKE:-make}" -s print-sources)
     server_sources=""
     for source in $sources; do
-        if [ "$source" != srcs/main.cpp ]; then server_sources="$server_sources $source"; fi
+        if [ "$source" != srcs/main.cpp ] && [ "$source" != srcs/Logger.cpp ]; then server_sources="$server_sources $source"; fi
     done
-    $compiler $flags -Iincludes tests/server_event_test.cpp $server_sources -o "$build_dir/server-event"
+    $compiler $flags $includes tests/server_event_test.cpp $server_sources "$logger" -o "$build_dir/server-event"
     "$build_dir/server-event"
-    $compiler $flags -Iincludes $sources -o "$build_dir/ircserv"
+    $compiler $flags $includes srcs/main.cpp $server_sources "$logger" -o "$build_dir/ircserv"
     python3 tests/integration.py "$build_dir/ircserv"
+    python3 tests/observability.py "$build_dir/ircserv"
 fi

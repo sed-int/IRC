@@ -8,3 +8,6 @@ compile_flags.txt
 
 *.d
 /ircserv
+/.build/
+/logs/
+__pycache__/

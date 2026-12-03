@@ -6,6 +6,9 @@
 #include <netinet/in.h>
 #include <sstream>
 #include <stdexcept>
+#include "SocketError.hpp"
+#include <exception>
+#include "Logger.hpp"
 #include <string>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -24,18 +27,18 @@
 
 namespace
 {
+    void logSocketError(const char* operation, int fd, int code) {
+        Logging::Write(Logging::Level::Error, "socket_error", {
+            {"operation", operation}, {"fd", std::to_string(fd)},
+            {"errno", std::to_string(code)},
+            {"error", code ? std::generic_category().message(code) : "socket error event without errno"}});
+    }
 	int			getServerSocket(void);
 	void		setSocketAddress(struct sockaddr_in& address, int port);
 	void		bindServerSocket(int fd, struct sockaddr_in& address);
 	void		listenServerSocket(int fd);
 }
 
-#ifdef LOG_ON
-namespace
-{
-	void	printSocketMessage(const std::string& message);
-}
-#endif
 
 Server::Server(int port, UserRepository& users, ChatService& chat,
                CommandDispatcher& commands, OutgoingMessageQueue& output,
@@ -50,7 +53,10 @@ Server::Server(int port, UserRepository& users, ChatService& chat,
         bindServerSocket(mServerFd, address);
         listenServerSocket(mServerFd);
         mHostAddress = "localhost";
-        mHostPort = port;
+        socklen_t addressLength = sizeof(address);
+        if (getsockname(mServerFd, reinterpret_cast<sockaddr*>(&address), &addressLength) < 0)
+            throw SocketError(errno, "getsockname failed", mServerFd);
+        mHostPort = ntohs(address.sin_port);
         std::ostringstream oss;
         oss << mHostPort;
         mHostPortString = oss.str();
@@ -63,10 +69,17 @@ Server::~Server(void)
 {
     while (!mClientFds.empty())
     {
-        try { CloseClientConnection(*mClientFds.begin()); }
-        catch (...) {} // Transport cleanup precedes operations that can throw.
+        try { CloseClientConnection(*mClientFds.begin(), "server_shutdown"); }
+        catch (const std::exception& error) {
+            Logging::Write(Logging::Level::Warn, "cleanup_failed", {{"error", error.what()}});
+        }
+        catch (...) { Logging::Write(Logging::Level::Warn, "cleanup_failed"); } // Transport cleanup precedes operations that can throw.
     }
-    try { mPoller.Remove(mServerFd); } catch (...) {}
+    try { mPoller.Remove(mServerFd); }
+    catch (const std::exception& error) {
+        Logging::Write(Logging::Level::Warn, "cleanup_failed", {{"error", error.what()}});
+    }
+    catch (...) { Logging::Write(Logging::Level::Warn, "cleanup_failed"); }
     close(mServerFd);
 }
 
@@ -79,12 +92,12 @@ void	Server::RunServer(const volatile sig_atomic_t& stopRequested)
 }
 
 
-void Server::CloseClientConnection(int clientFd)
+void Server::CloseClientConnection(int clientFd, const char* reason)
 {
     if (mClientFds.count(clientFd) == 0) return;
     const int userId = mUsers.GetUserIdBySocketId(clientFd);
-    bool removeFailed = false;
-    try { mPoller.Remove(clientFd); } catch (...) { removeFailed = true; }
+    std::exception_ptr removalError;
+    try { mPoller.Remove(clientFd); } catch (...) { removalError = std::current_exception(); }
     close(clientFd);
     mClientFds.erase(clientFd);
     mDeadlines.Cancel(clientFd);
@@ -92,7 +105,9 @@ void Server::CloseClientConnection(int clientFd)
     mReadSocketBuffers.erase(clientFd);
     mOutput.Close(clientFd);
     mChat.RemoveUser(userId);
-    if (removeFailed) throw std::runtime_error("Failed to remove socket interest");
+    Logging::Write(Logging::Level::Info, "connection_closed", {
+        {"user_id", std::to_string(userId)}, {"fd", std::to_string(clientFd)}, {"reason", reason}});
+    if (removalError) std::rethrow_exception(removalError);
 }
 
 void	Server::CloseAllClientConnection(void)
@@ -130,8 +145,16 @@ void Server::waitEvent(void)
         const int fd = event.fd;
         if (fd == mServerFd)
         {
-            if (event.error || event.peerClosed)
-                throw std::runtime_error("Listening socket failed");
+            if (event.error || event.peerClosed) {
+                int error = 0;
+                socklen_t length = sizeof(error);
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0)
+                    throw SocketError(errno, "listener getsockopt", fd);
+                if (error) throw SocketError(error, "listener socket event", fd);
+                throw std::runtime_error(std::string(event.error
+                    ? "Listening socket error event without pending error"
+                    : "Listening socket hangup") + " (fd=" + std::to_string(fd) + ")");
+            }
             acceptPending = acceptPending || event.readable;
             continue;
         }
@@ -145,17 +168,34 @@ void Server::waitEvent(void)
                 const ssize_t pending = recv(fd, &byte, 1, MSG_PEEK);
                 if (pending > 0) handleRead(fd);
                 else if (pending < 0 && errno == EINTR) continue;
-                else { CloseClientConnection(fd); break; }
+                else {
+                    const int error = pending < 0 ? errno : 0;
+                    if (error && error != EAGAIN && error != EWOULDBLOCK) logSocketError("recv_peek", fd, error);
+                    CloseClientConnection(fd, error ? "read_error" : "peer_closed");
+                    break;
+                }
             }
             continue;
         }
-        if (event.error) { CloseClientConnection(fd); continue; }
+        if (event.error) {
+            int error = 0;
+            socklen_t length = sizeof(error);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0) error = errno;
+            logSocketError("socket_event", fd, error);
+            CloseClientConnection(fd, "socket_error");
+            continue;
+        }
         if (event.readable) handleRead(fd);
         if (event.writable && mClientFds.count(fd)) handleWrite(fd);
     }
     std::vector<int> expired;
     mDeadlines.GetExpired(MonotonicMilliseconds(), expired);
-    for (size_t i = 0; i < expired.size(); ++i) CloseClientConnection(expired[i]);
+    for (size_t i = 0; i < expired.size(); ++i) {
+        Logging::Write(Logging::Level::Warn, "auth_timeout", {
+            {"user_id", std::to_string(mUsers.GetUserIdBySocketId(expired[i]))},
+            {"fd", std::to_string(expired[i])}});
+        CloseClientConnection(expired[i], "auth_timeout");
+    }
     // Do not reuse a descriptor until all old events and deadlines are handled.
     if (acceptPending) acceptConnection();
 }
@@ -165,7 +205,12 @@ void Server::acceptConnection(void)
     struct sockaddr_in clientAddr;
     socklen_t clientLen = sizeof(clientAddr);
     const int clientFd = accept(mServerFd, reinterpret_cast<struct sockaddr*>(&clientAddr), &clientLen);
-    if (clientFd < 0) return;
+    if (clientFd < 0) {
+        const int error = errno;
+        if (error != EAGAIN && error != EWOULDBLOCK && error != EINTR)
+            logSocketError("accept", mServerFd, error);
+        return;
+    }
     bool tracked = false;
     try
     {
@@ -173,18 +218,26 @@ void Server::acceptConnection(void)
         tracked = true;
         const int flags = fcntl(clientFd, F_GETFL);
         if (flags == -1 || fcntl(clientFd, F_SETFL, flags | O_NONBLOCK) == -1)
-            throw std::runtime_error("Failed to set nonblocking socket");
+            throw SocketError(errno, "Failed to set nonblocking socket", clientFd);
         mPoller.Add(clientFd);
         mOutput.Open(clientFd);
         mDeadlines.Schedule(clientFd, MonotonicMilliseconds(),
                             M_SERVER_CONNECTION_TIMEOUT_SECONDS * 1000);
-        if (!mUsers.ConnectUser(clientFd)) CloseClientConnection(clientFd);
+        if (!mUsers.ConnectUser(clientFd)) CloseClientConnection(clientFd, "registration_failed");
+        else {
+            char address[INET_ADDRSTRLEN] = {};
+            const char* peer = inet_ntop(AF_INET, &clientAddr.sin_addr, address, sizeof(address));
+            Logging::Write(Logging::Level::Info, "connection_opened", {
+                {"user_id", std::to_string(mUsers.GetUserIdBySocketId(clientFd))},
+                {"fd", std::to_string(clientFd)}, {"peer", peer ? peer : "unknown"}});
+        }
     }
     catch (...)
     {
         if (mClientFds.count(clientFd))
         {
-            try { CloseClientConnection(clientFd); } catch (...) {}
+            try { CloseClientConnection(clientFd, "accept_setup_failed"); }
+            catch (...) { Logging::Write(Logging::Level::Warn, "cleanup_failed"); }
         }
         else if (!tracked) close(clientFd);
         throw;
@@ -201,25 +254,23 @@ void	Server::handleRead(int clientFd)
 
 	if (bytes_read > 0)
 	{
+        Logging::Write(Logging::Level::Debug, "socket_read", {
+            {"fd", std::to_string(clientFd)}, {"bytes", std::to_string(bytes_read)}});
 		mReadSocketBuffers[clientFd].buffer[bytes_read] = '\0';
 		mReadBuffers[clientFd].append(mReadSocketBuffers[clientFd].buffer, bytes_read);
 
-#ifdef LOG_ON
-		printSocketMessage(mReadSocketBuffers[clientFd].buffer);
-#endif
 
 		size_t	end_of_msg = mReadBuffers[clientFd].find("\r\n");
 		while (end_of_msg != std::string::npos)
 		{
 			if (end_of_msg > M_IRC_MAX_MESSAGE_LENGTH)
 			{
-				CloseClientConnection(clientFd);
+                Logging::Write(Logging::Level::Warn, "request_too_long", {
+                    {"fd", std::to_string(clientFd)}, {"bytes", std::to_string(end_of_msg)}});
+                CloseClientConnection(clientFd, "request_too_long");
 				return ;
 			}
 			std::string message = mReadBuffers[clientFd].substr(0, end_of_msg);
-#ifdef LOG_ON
-			std::cout << "\033[33m<recv> " << message << "\033[0m" << std::endl;
-#endif
 			mReadBuffers[clientFd].erase(0, end_of_msg + 2);
 			executeCommand(userDB.GetUserIdBySocketId(clientFd), message);
             if (mClientFds.count(clientFd) == 0) return;
@@ -228,20 +279,29 @@ void	Server::handleRead(int clientFd)
 	}
 	else if (bytes_read == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
 	{
-		CloseClientConnection(clientFd);
+        const int error = bytes_read < 0 ? errno : 0;
+        if (error) logSocketError("read", clientFd, error);
+        CloseClientConnection(clientFd, error ? "read_error" : "peer_closed");
 	}
 }
 
-void	Server::executeCommand(int userId, std::string message)
+void Server::executeCommand(int userId, std::string message)
 {
-	Message	parser;
-
-	bool	parsingSuccess = parser.ParseMessage(userId, message);
-
-	if (parsingSuccess)
-	{
-		mCommands.Dispatch(parser);
-	}
+    Message parser;
+    if (!parser.ParseMessage(userId, message)) {
+        Logging::Write(Logging::Level::Warn, "request_rejected", {
+            {"user_id", std::to_string(userId)}, {"bytes", std::to_string(message.size())}});
+        return;
+    }
+    const bool authorized = mUsers.IsUserAuthorized(userId);
+    Logging::Write(Logging::Level::Info, "request_received", {
+        {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()},
+        {"bytes", std::to_string(message.size())}});
+    if (!mCommands.Dispatch(parser))
+        Logging::Write(Logging::Level::Warn, "unknown_command", {
+            {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()}});
+    if (!authorized && mUsers.IsUserAuthorized(userId))
+        Logging::Write(Logging::Level::Info, "auth_completed", {{"user_id", std::to_string(userId)}});
 }
 
 void	Server::handleWrite(int clientFd)
@@ -255,11 +315,15 @@ void	Server::handleWrite(int clientFd)
 		ssize_t	bytesSent = write(clientFd, buffer.c_str(), buffer.size());
 		if (bytesSent > 0)
 		{
+            Logging::Write(Logging::Level::Debug, "socket_write", {
+                {"fd", std::to_string(clientFd)}, {"bytes", std::to_string(bytesSent)}});
 			buffer.erase(0, bytesSent);
 		}
 		if (bytesSent < 0 && errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)
         {
-            CloseClientConnection(clientFd);
+            const int error = errno;
+            logSocketError("write", clientFd, error);
+            CloseClientConnection(clientFd, "write_error");
             return;
         }
 		if (buffer.empty())
@@ -281,13 +345,14 @@ namespace
 		int	fd = socket(AF_INET, SOCK_STREAM, 0);
 		if (fd == -1)
 		{
-			throw std::runtime_error("Socket creation failed");
+			throw SocketError(errno, "Socket creation failed", fd);
 		}
         const int flags = fcntl(fd, F_GETFL);
         if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
         {
+            const int error = errno;
             close(fd);
-            throw std::runtime_error("Failed to set nonblocking socket");
+            throw SocketError(error, "Failed to set nonblocking socket", fd);
         }
 		return (fd);
 	}
@@ -304,7 +369,7 @@ namespace
 	{
 		if (bind(fd, (struct sockaddr*)&address, sizeof(address)) < 0)
 		{
-			throw std::runtime_error("Bind failed");
+			throw SocketError(errno, "Bind failed", fd);
 		}
 	}
 
@@ -312,32 +377,13 @@ namespace
 	{
 		if (listen(fd, M_SERVER_LISTEN_BACKLOG_QUEUE_SIZE) < 0)
 		{
-			throw std::runtime_error("Listen failed");
+			throw SocketError(errno, "Listen failed", fd);
 		}
 	}
 
 }
 
 
-#ifdef LOG_ON
-namespace
-{
-	void	printSocketMessage(const std::string& message)
-	{
-		std::string	debugMessage(message);
-		std::size_t	pos = debugMessage.find("\r\n");
-		if (pos == std::string::npos)
-		{
-			std::cout << "<socket:recv> " << debugMessage << std::endl;
-		}
-		else
-		{
-			debugMessage = debugMessage.substr(0, pos);
-			std::cout << "<socket:recv> " << debugMessage << std::endl;
-		}
-	}
-}
-#endif
 
 void Server::DisconnectUser(int userId)
-{ CloseClientConnection(mUsers.GetSocketIdByUserId(userId)); }
+{ CloseClientConnection(mUsers.GetSocketIdByUserId(userId), "quit"); }

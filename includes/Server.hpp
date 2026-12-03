@@ -29,7 +29,7 @@ class Server
                    IEventPoller& poller);
 		~Server(void);
 		void			RunServer(const volatile sig_atomic_t& stopRequested);
-		void			CloseClientConnection(int clientFd);
+		void			CloseClientConnection(int clientFd, const char* reason = "closed");
         void DisconnectUser(int userId);
 		void			CloseAllClientConnection(void);
 		void			SetServerPassword(const std::string& password);
