@@ -4,7 +4,7 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Pass(int userId, const std::vector<std::string>& parameters, const std::string& password)
+ChatService::PassResult ChatService::Pass(int userId, const std::vector<std::string>& parameters, const std::string& password)
 {
 	UserRepository&	userDB = mUsers;
 
@@ -12,14 +12,14 @@ void ChatService::Pass(int userId, const std::vector<std::string>& parameters, c
 	{
 		SendErrorMessageToUser("PASS :Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
-		return ;
+		return PassResult::Ignored;
 	}
 
 	if (userDB.GetLoginStatus(userId))
 	{
 		SendErrorMessageToUser(":You may not reregister", userId,
 									  M_ERR_ALREADYREGISTRED, userId);
-		return ;
+		return PassResult::Ignored;
 	}
 
 	const std::string&	inputPassword = parameters.at(0);
@@ -28,7 +28,7 @@ void ChatService::Pass(int userId, const std::vector<std::string>& parameters, c
 	{
 		SendErrorMessageToUser(":Password incorrect", userId,
 									  M_ERR_PASSWDMISMATCH, userId);
-		return ;
+		return PassResult::WrongPassword;
 	}
 
 	userDB.SetLoginStatus(userId, true);
@@ -41,4 +41,5 @@ void ChatService::Pass(int userId, const std::vector<std::string>& parameters, c
 									+ mUsers.GetNickName(userId),
 									  userId, M_RPL_WELCOME, userId);
 	}
+    return PassResult::Accepted;
 }

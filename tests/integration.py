@@ -57,7 +57,7 @@ class ServerTests(unittest.TestCase):
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             self.port = probe.getsockname()[1]
-        self.process = subprocess.Popen([BINARY, str(self.port), 'secret'],
+        self.process = subprocess.Popen([BINARY, str(self.port), 'secret', '--registration-timeout', '2'],
                                         cwd=self.temp.name, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
         self.clients = []
         deadline = time.monotonic() + 3
@@ -238,7 +238,7 @@ class ServerTests(unittest.TestCase):
         active = self.client()
         started = time.monotonic()
         waiting = {idle.socket, active.socket}
-        while waiting and time.monotonic() - started < 12:
+        while waiting and time.monotonic() - started < 4:
             if active.socket in waiting:
                 try:
                     active.send('PING unregistered')
@@ -251,7 +251,7 @@ class ServerTests(unittest.TestCase):
                 except ConnectionResetError:
                     data = b''
                 if not data:
-                    self.assertGreaterEqual(time.monotonic() - started, 9.8)
+                    self.assertGreaterEqual(time.monotonic() - started, 1.8)
                     waiting.remove(connection)
         self.assertFalse(waiting, 'Unauthenticated connections did not expire')
         for registered in (replacement, self.alice):

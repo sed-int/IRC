@@ -42,9 +42,9 @@ namespace
 
 Server::Server(int port, UserRepository& users, ChatService& chat,
                CommandDispatcher& commands, OutgoingMessageQueue& output,
-               IEventPoller& poller)
+               IEventPoller& poller, const ConnectionConfig& config)
     : mUsers(users), mChat(chat), mCommands(commands), mOutput(output),
-      mPoller(poller), mServerFd(getServerSocket())
+      mPoller(poller), mPolicy(config), mServerFd(getServerSocket())
 {
     try
     {
@@ -100,7 +100,7 @@ void Server::CloseClientConnection(int clientFd, const char* reason)
     try { mPoller.Remove(clientFd); } catch (...) { removalError = std::current_exception(); }
     close(clientFd);
     mClientFds.erase(clientFd);
-    mDeadlines.Cancel(clientFd);
+    mPolicy.Close(clientFd);
     mReadBuffers.erase(clientFd);
     mReadSocketBuffers.erase(clientFd);
     mOutput.Close(clientFd);
@@ -130,6 +130,7 @@ std::string	Server::GetHostPort(void) const { return (mHostPortString); }
 
 void Server::waitEvent(void)
 {
+    handlePolicyEvents(MonotonicMilliseconds());
     const std::vector<int>& pendingWrites = mOutput.GetPendingWrites();
     for (size_t i = 0; i < pendingWrites.size(); ++i)
         if (mClientFds.count(pendingWrites[i]))
@@ -137,7 +138,8 @@ void Server::waitEvent(void)
     mOutput.ClearPendingWrites();
 
     std::vector<SocketEvent> events;
-    mPoller.Wait(events, mDeadlines.NextWaitMs(MonotonicMilliseconds(), 200));
+    mPoller.Wait(events, mPolicy.NextWaitMs(MonotonicMilliseconds(), 200));
+    handlePolicyEvents(MonotonicMilliseconds());
     bool acceptPending = false;
     for (size_t i = 0; i < events.size(); ++i)
     {
@@ -159,6 +161,13 @@ void Server::waitEvent(void)
             continue;
         }
         if (!mClientFds.count(fd)) continue;
+        if (mPolicy.IsClosing(fd)) {
+            if (event.error) {
+                const auto reason = mPolicy.CloseReason(fd);
+                CloseClientConnection(fd, reason.c_str());
+            } else if (event.writable || event.peerClosed) handleWrite(fd);
+            continue;
+        }
         if (event.peerClosed)
         {
             // EOF can accompany final IRC commands. Drain before closing.
@@ -166,7 +175,10 @@ void Server::waitEvent(void)
             {
                 char byte;
                 const ssize_t pending = recv(fd, &byte, 1, MSG_PEEK);
-                if (pending > 0) handleRead(fd);
+                if (pending > 0) {
+                    handleRead(fd);
+                    if (mPolicy.IsClosing(fd)) break;
+                }
                 else if (pending < 0 && errno == EINTR) continue;
                 else {
                     const int error = pending < 0 ? errno : 0;
@@ -188,14 +200,7 @@ void Server::waitEvent(void)
         if (event.readable) handleRead(fd);
         if (event.writable && mClientFds.count(fd)) handleWrite(fd);
     }
-    std::vector<int> expired;
-    mDeadlines.GetExpired(MonotonicMilliseconds(), expired);
-    for (size_t i = 0; i < expired.size(); ++i) {
-        Logging::Write(Logging::Level::Warn, "auth_timeout", {
-            {"user_id", std::to_string(mUsers.GetUserIdBySocketId(expired[i]))},
-            {"fd", std::to_string(expired[i])}});
-        CloseClientConnection(expired[i], "auth_timeout");
-    }
+    handlePolicyEvents(MonotonicMilliseconds());
     // Do not reuse a descriptor until all old events and deadlines are handled.
     if (acceptPending) acceptConnection();
 }
@@ -221,12 +226,18 @@ void Server::acceptConnection(void)
             throw SocketError(errno, "Failed to set nonblocking socket", clientFd);
         mPoller.Add(clientFd);
         mOutput.Open(clientFd);
-        mDeadlines.Schedule(clientFd, MonotonicMilliseconds(),
-                            M_SERVER_CONNECTION_TIMEOUT_SECONDS * 1000);
+        char address[INET_ADDRSTRLEN] = {};
+        const char* peer = inet_ntop(AF_INET, &clientAddr.sin_addr, address, sizeof(address));
+        const std::string ip = peer ? peer : "unknown";
+        const auto now = MonotonicMilliseconds();
+        mPolicy.Open(clientFd, ip, now);
+        if (mPolicy.IsBanned(ip, now)) {
+            Logging::Write(Logging::Level::Warn, "connection_rejected", {{"peer", ip}, {"reason", "ip_auth_ban"}});
+            CloseClientConnection(clientFd, "ip_auth_ban");
+            return;
+        }
         if (!mUsers.ConnectUser(clientFd)) CloseClientConnection(clientFd, "registration_failed");
         else {
-            char address[INET_ADDRSTRLEN] = {};
-            const char* peer = inet_ntop(AF_INET, &clientAddr.sin_addr, address, sizeof(address));
             Logging::Write(Logging::Level::Info, "connection_opened", {
                 {"user_id", std::to_string(mUsers.GetUserIdBySocketId(clientFd))},
                 {"fd", std::to_string(clientFd)}, {"peer", peer ? peer : "unknown"}});
@@ -246,6 +257,7 @@ void Server::acceptConnection(void)
 
 void	Server::handleRead(int clientFd)
 {
+    if (mPolicy.IsClosing(clientFd)) return;
 	static const size_t		bufferSize = M_SERVER_READ_BUFFER_SIZE;
 	ssize_t					bytes_read = read(clientFd,
 											  mReadSocketBuffers[clientFd].buffer,
@@ -273,7 +285,7 @@ void	Server::handleRead(int clientFd)
 			std::string message = mReadBuffers[clientFd].substr(0, end_of_msg);
 			mReadBuffers[clientFd].erase(0, end_of_msg + 2);
 			executeCommand(userDB.GetUserIdBySocketId(clientFd), message);
-            if (mClientFds.count(clientFd) == 0) return;
+            if (mClientFds.count(clientFd) == 0 || mPolicy.IsClosing(clientFd)) return;
 			end_of_msg = mReadBuffers[clientFd].find("\r\n");
 		}
 	}
@@ -297,6 +309,15 @@ void Server::executeCommand(int userId, std::string message)
     Logging::Write(Logging::Level::Info, "request_received", {
         {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()},
         {"bytes", std::to_string(message.size())}});
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    const auto now = MonotonicMilliseconds();
+    if (mPolicy.DeadlineExpired(fd, now)) {
+        const char* reason = authorized ? "pong_timeout" : "auth_timeout";
+        Logging::Write(Logging::Level::Warn, reason, {{"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+        CloseClientConnection(fd, reason);
+        return;
+    }
+    mPolicy.Activity(fd, now);
     if (!mCommands.Dispatch(parser))
         Logging::Write(Logging::Level::Warn, "unknown_command", {
             {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()}});
@@ -328,6 +349,11 @@ void	Server::handleWrite(int clientFd)
         }
 		if (buffer.empty())
 		{
+            if (mPolicy.IsClosing(clientFd)) {
+                const auto reason = mPolicy.CloseReason(clientFd);
+                CloseClientConnection(clientFd, reason.c_str());
+                return;
+            }
             mPoller.SetWriteEnabled(clientFd, false);
 		}
 	}
@@ -335,7 +361,51 @@ void	Server::handleWrite(int clientFd)
 
 void Server::AuthorizeUser(int userId)
 {
-    mDeadlines.Cancel(mUsers.GetSocketIdByUserId(userId));
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    if (!mPolicy.Registered(fd, MonotonicMilliseconds())) {
+        Logging::Write(Logging::Level::Warn, "auth_timeout", {{"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+        CloseClientConnection(fd, "auth_timeout");
+    }
+}
+
+void Server::ReceivePong(int userId, const std::string& token)
+{
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    const bool accepted = mPolicy.Pong(fd, token, MonotonicMilliseconds());
+    Logging::Write(Logging::Level::Debug, accepted ? "pong_received" : "pong_ignored", {
+        {"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+}
+
+void Server::RecordPassFailure(int userId)
+{
+    const int fd = mUsers.GetSocketIdByUserId(userId);
+    const auto now = MonotonicMilliseconds();
+    const auto failure = mPolicy.FailedPass(fd, now);
+    if (failure == ConnectionPolicy::Failure::None) return;
+    const char* reason = failure == ConnectionPolicy::Failure::IpBan ? "ip_auth_ban"
+        : failure == ConnectionPolicy::Failure::TrackingCapacity ? "auth_tracking_capacity" : "pass_failure_limit";
+    Logging::Write(Logging::Level::Warn, reason, {{"user_id", std::to_string(userId)}, {"fd", std::to_string(fd)}});
+    mOutput.Enqueue(fd, "ERROR :Too many password failures\r\n");
+    mPolicy.BeginClose(fd, reason, now);
+}
+
+void Server::handlePolicyEvents(uint64_t now)
+{
+    for (const auto& event : mPolicy.Due(now)) {
+        if (!mClientFds.count(event.fd)) continue;
+        const auto user = std::to_string(mUsers.GetUserIdBySocketId(event.fd));
+        if (event.kind == ConnectionPolicy::Kind::SendPing) {
+            mOutput.Enqueue(event.fd, "PING :" + event.token + "\r\n");
+            Logging::Write(Logging::Level::Debug, "ping_sent", {{"user_id", user}, {"fd", std::to_string(event.fd)}});
+        } else if (event.kind == ConnectionPolicy::Kind::Close) {
+            const auto reason = mPolicy.CloseReason(event.fd);
+            CloseClientConnection(event.fd, reason.c_str());
+        } else {
+            const char* reason = event.kind == ConnectionPolicy::Kind::RegistrationTimeout ? "auth_timeout" : "pong_timeout";
+            Logging::Write(Logging::Level::Warn, reason, {{"user_id", user}, {"fd", std::to_string(event.fd)}});
+            CloseClientConnection(event.fd, reason);
+        }
+    }
 }
 
 namespace

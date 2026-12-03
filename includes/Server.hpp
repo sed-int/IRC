@@ -14,7 +14,8 @@
 # include <vector>
 
 #include "FixedBufferArray.hpp"
-#include "ConnectionDeadlines.hpp"
+#include "ConnectionPolicy.hpp"
+#include "Config.hpp"
 class UserRepository;
 class ChatService;
 class CommandDispatcher;
@@ -26,7 +27,7 @@ class Server
 	public:
 		Server(int port, UserRepository& users, ChatService& chat,
                    CommandDispatcher& commands, OutgoingMessageQueue& output,
-                   IEventPoller& poller);
+                   IEventPoller& poller, const ConnectionConfig& config = ConnectionConfig{});
 		~Server(void);
 		void			RunServer(const volatile sig_atomic_t& stopRequested);
 		void			CloseClientConnection(int clientFd, const char* reason = "closed");
@@ -38,6 +39,8 @@ class Server
 		std::string		GetHostAddress(void) const;
 		std::string		GetHostPort(void) const;
 		void			AuthorizeUser(int userId);
+        void ReceivePong(int userId, const std::string& token);
+        void RecordPassFailure(int userId);
 
 	private:
 		Server(void);
@@ -49,13 +52,14 @@ class Server
 		void	handleRead(int clientFd);
 		void	executeCommand(int userId, std::string message);
 		void	handleWrite(int clientFd);
+        void handlePolicyEvents(uint64_t now);
 
 		UserRepository& mUsers;
 		ChatService& mChat;
 		CommandDispatcher& mCommands;
 		OutgoingMessageQueue& mOutput;
 		IEventPoller& mPoller;
-		ConnectionDeadlines mDeadlines;
+        ConnectionPolicy mPolicy;
 
 		int								mServerFd;
 		std::set<int>					mClientFds;

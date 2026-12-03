@@ -14,6 +14,12 @@ public:
 
 int main()
 {
+    for (const char* token : {"token", "token ", "token  ", "", " "}) {
+        Message parsed;
+        std::string raw = std::string("PONG :") + token;
+        assert(parsed.ParseMessage(1, raw));
+        assert(parsed.GetTrailing() == std::string(":") + token);
+    }
     CountingCommand join, other;
     Message message;
     message.GetCommand() = "JOIN";

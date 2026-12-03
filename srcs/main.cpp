@@ -23,6 +23,7 @@
 #include "PartCommand.hpp"
 #include "PassCommand.hpp"
 #include "PingCommand.hpp"
+#include "PongCommand.hpp"
 #include "PrivmsgCommand.hpp"
 #include "QuitCommand.hpp"
 #include "TopicCommand.hpp"
@@ -56,7 +57,7 @@ int main(int argc, char* argv[])
         ChatService chat(users, channels, sender);
         CommandDispatcher commands;
         std::unique_ptr<IEventPoller> poller = CreateEventPoller();
-        Server server(options.port, users, chat, commands, output, *poller);
+        Server server(options.port, users, chat, commands, output, *poller, options.connection);
         server.SetServerPassword(options.password);
         CapCommand cap(chat);
         InviteCommand invite(chat);
@@ -67,6 +68,7 @@ int main(int argc, char* argv[])
         PartCommand part(chat);
         PassCommand pass(chat, server);
         PingCommand ping(chat);
+        PongCommand pong(server);
         PrivmsgCommand privmsg(chat);
         QuitCommand quit(chat, server);
         TopicCommand topic(chat);
@@ -80,6 +82,7 @@ int main(int argc, char* argv[])
         commands.Register("PART", part);
         commands.Register("PASS", pass);
         commands.Register("PING", ping);
+        commands.Register("PONG", pong);
         commands.Register("PRIVMSG", privmsg);
         commands.Register("QUIT", quit);
         commands.Register("TOPIC", topic);
@@ -94,6 +97,10 @@ int main(int argc, char* argv[])
             {"version", build.version}, {"revision", build.revision}, {"build_utc", build.utc},
             {"mode", options.developer ? "developer" : "normal"},
             {"port", std::to_string(server.GetHostPortNumber())}, {"poller", build.poller},
+            {"config", options.configLoaded ? options.configFile : "defaults"},
+            {"registration_timeout", std::to_string(options.connection.registrationTimeoutSeconds)},
+            {"ping_interval", std::to_string(options.connection.pingIntervalSeconds)},
+            {"pong_timeout", std::to_string(options.connection.pongTimeoutSeconds)},
             {"log_level", Logging::LevelName(options.logging.level)}, {"log_file", options.logging.file}});
         server.RunServer(stopRequested);
         Logging::Write(Logging::Level::Info, "server_stopping", {{"signal", std::to_string(stopRequested)}});

@@ -8,7 +8,7 @@ LDFLAGS		= $(COMMONFLAGS) -pthread
 
 NAME	= ircserv
 INCLUDE	= includes/
-CPPFLAGS = -I$(INCLUDE) -I.build -isystem third_party/spdlog/include
+CPPFLAGS = -I$(INCLUDE) -I.build -isystem third_party/spdlog/include -isystem third_party/tomlplusplus
 PYTHON ?= python3
 VERSION ?= $(shell cat VERSION)
 REVISION ?=
@@ -38,11 +38,13 @@ $(error Unsupported operating system: $(HOST_OS))
 endif
 
 SRCS	= srcs/main.cpp \
+          srcs/Config.cpp \
           srcs/RuntimeOptions.cpp \
           srcs/Logger.cpp \
           srcs/BuildInfo.cpp \
           srcs/StartupBanner.cpp \
           $(POLLER_SRC) \
+          srcs/Server/ConnectionPolicy.cpp \
           srcs/Server/ConnectionDeadlines.cpp \
           srcs/Server/MonotonicClock.cpp \
 		  srcs/Repository/InMemoryUserRepository.cpp \
@@ -71,6 +73,7 @@ SRCS	= srcs/main.cpp \
 		  srcs/Command/NICK/NICK.cpp \
 		  srcs/Command/PART/PART.cpp \
 		  srcs/Command/PASS/PASS.cpp \
+		  srcs/Command/PONG/PONG.cpp \
 		  srcs/Command/PING/PING.cpp \
 		  srcs/Command/PRIVMSG/PRIVMSG.cpp \
 		  srcs/Command/QUIT/QUIT.cpp \
