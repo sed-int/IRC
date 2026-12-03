@@ -6,7 +6,7 @@
 #include <netinet/in.h>
 #include <sstream>
 #include <stdexcept>
-#include <system_error>
+#include "SocketError.hpp"
 #include <exception>
 #include "Logger.hpp"
 #include <string>
@@ -55,7 +55,7 @@ Server::Server(int port, UserRepository& users, ChatService& chat,
         mHostAddress = "localhost";
         socklen_t addressLength = sizeof(address);
         if (getsockname(mServerFd, reinterpret_cast<sockaddr*>(&address), &addressLength) < 0)
-            throw std::system_error(errno, std::generic_category(), "getsockname failed");
+            throw SocketError(errno, "getsockname failed", mServerFd);
         mHostPort = ntohs(address.sin_port);
         std::ostringstream oss;
         oss << mHostPort;
@@ -145,8 +145,16 @@ void Server::waitEvent(void)
         const int fd = event.fd;
         if (fd == mServerFd)
         {
-            if (event.error || event.peerClosed)
-                throw std::runtime_error("Listening socket failed");
+            if (event.error || event.peerClosed) {
+                int error = 0;
+                socklen_t length = sizeof(error);
+                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) < 0)
+                    throw SocketError(errno, "listener getsockopt", fd);
+                if (error) throw SocketError(error, "listener socket event", fd);
+                throw std::runtime_error(std::string(event.error
+                    ? "Listening socket error event without pending error"
+                    : "Listening socket hangup") + " (fd=" + std::to_string(fd) + ")");
+            }
             acceptPending = acceptPending || event.readable;
             continue;
         }
@@ -210,7 +218,7 @@ void Server::acceptConnection(void)
         tracked = true;
         const int flags = fcntl(clientFd, F_GETFL);
         if (flags == -1 || fcntl(clientFd, F_SETFL, flags | O_NONBLOCK) == -1)
-            throw std::system_error(errno, std::generic_category(), "Failed to set nonblocking socket");
+            throw SocketError(errno, "Failed to set nonblocking socket", clientFd);
         mPoller.Add(clientFd);
         mOutput.Open(clientFd);
         mDeadlines.Schedule(clientFd, MonotonicMilliseconds(),
@@ -337,14 +345,14 @@ namespace
 		int	fd = socket(AF_INET, SOCK_STREAM, 0);
 		if (fd == -1)
 		{
-			throw std::system_error(errno, std::generic_category(), "Socket creation failed");
+			throw SocketError(errno, "Socket creation failed", fd);
 		}
         const int flags = fcntl(fd, F_GETFL);
         if (flags == -1 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) == -1)
         {
             const int error = errno;
             close(fd);
-            throw std::system_error(error, std::generic_category(), "Failed to set nonblocking socket");
+            throw SocketError(error, "Failed to set nonblocking socket", fd);
         }
 		return (fd);
 	}
@@ -361,7 +369,7 @@ namespace
 	{
 		if (bind(fd, (struct sockaddr*)&address, sizeof(address)) < 0)
 		{
-			throw std::system_error(errno, std::generic_category(), "Bind failed");
+			throw SocketError(errno, "Bind failed", fd);
 		}
 	}
 
@@ -369,7 +377,7 @@ namespace
 	{
 		if (listen(fd, M_SERVER_LISTEN_BACKLOG_QUEUE_SIZE) < 0)
 		{
-			throw std::system_error(errno, std::generic_category(), "Listen failed");
+			throw SocketError(errno, "Listen failed", fd);
 		}
 	}
 

@@ -24,7 +24,7 @@ std::string Logging::Escape(const std::string& value) {
     const std::size_t limit = 256;
     for (unsigned char byte : value) {
         if (escaped.size() >= limit) { escaped += "..."; break; }
-        if (byte < 32 || byte == 127) {
+        if (byte < 32 || byte >= 127) {
             escaped += "\\x";
             escaped += hex[byte >> 4];
             escaped += hex[byte & 15];

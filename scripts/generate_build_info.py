@@ -21,6 +21,9 @@ if not re.fullmatch(r'[A-Za-z0-9._+\-]+', args.version):
 revision = args.revision
 if not revision:
     try:
+        top = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
+        if Path(top).resolve() != root:
+            raise OSError('source archive is inside a different repository')
         revision = subprocess.check_output(['git', 'rev-parse', '--short=12', 'HEAD'], cwd=root, stderr=subprocess.DEVNULL).decode().strip()
         if subprocess.check_output(['git', 'status', '--porcelain'], cwd=root, stderr=subprocess.DEVNULL):
             revision += '-dirty'

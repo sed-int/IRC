@@ -1,8 +1,11 @@
 #include <cassert>
 #include <csignal>
+#include <cerrno>
+#include <fcntl.h>
 #include <iostream>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <system_error>
 #include <unistd.h>
 #include "ChatService.hpp"
 #include "CommandDispatcher.hpp"
@@ -61,10 +64,60 @@ public:
         ++calls;
     }
 };
+
+class ListenerFailurePoller : public IEventPoller
+{
+public:
+    int listener = -1;
+    bool error, invalid;
+    ListenerFailurePoller(bool hasError, bool invalidSocket) : error(hasError), invalid(invalidSocket) {}
+    void Add(int fd) override { listener = fd; }
+    void Remove(int) override {}
+    void SetWriteEnabled(int, bool) override {}
+    void Wait(std::vector<SocketEvent>& events, int) override {
+        if (invalid) {
+            const int file = open("/dev/null", O_RDONLY);
+            assert(file >= 0 && dup2(file, listener) == listener);
+            close(file);
+        }
+        events = {{listener, false, false, !error, error}};
+    }
+};
+
+void testListenerFailure(bool error, bool invalid)
+{
+    volatile sig_atomic_t stop = 0;
+    OutgoingMessageQueue output;
+    ListenerFailurePoller poller(error, invalid);
+    auto users = CreateUserRepository();
+    auto channels = CreateChannelRepository();
+    SocketMessageSender sender(*users, output);
+    ChatService chat(*users, *channels, sender);
+    CommandDispatcher commands;
+    Server server(0, *users, chat, commands, output, poller);
+    bool caught = false;
+    try { server.RunServer(stop); }
+    catch (const std::exception& failure) {
+        caught = true;
+        const std::string message = failure.what();
+        assert(message.find("fd=" + std::to_string(poller.listener)) != std::string::npos);
+        if (invalid) {
+            const auto* system = dynamic_cast<const std::system_error*>(&failure);
+            assert(system && system->code().value() == ENOTSOCK);
+            assert(message.find("getsockopt") != std::string::npos);
+        } else {
+            assert(message.find(error ? "without pending error" : "hangup") != std::string::npos);
+        }
+    }
+    assert(caught);
+}
 }
 
 int main()
 {
+    testListenerFailure(true, false);
+    testListenerFailure(false, false);
+    testListenerFailure(true, true);
     volatile sig_atomic_t stop = 0;
     OutgoingMessageQueue output;
     ClosingPoller poller(stop, output);

@@ -2,7 +2,7 @@
 #include <fcntl.h>
 #include <map>
 #include <stdexcept>
-#include <system_error>
+#include "SocketError.hpp"
 #include <sys/event.h>
 #include <unistd.h>
 #include "Constant.hpp"
@@ -15,12 +15,12 @@ class KqueuePoller : public IEventPoller
 public:
     KqueuePoller() : mQueue(kqueue())
     {
-        if (mQueue == -1) throw std::system_error(errno, std::generic_category(), "kqueue failed");
+        if (mQueue == -1) throw SocketError(errno, "kqueue failed", mQueue);
         if (fcntl(mQueue, F_SETFD, FD_CLOEXEC) == -1)
         {
             const int error = errno;
             close(mQueue);
-            throw std::system_error(error, std::generic_category(), "kqueue close-on-exec failed");
+            throw SocketError(error, "kqueue close-on-exec failed", mQueue);
         }
     }
     virtual ~KqueuePoller() { close(mQueue); }
@@ -51,7 +51,7 @@ public:
         // Attempt both removals even when one fails; the caller still closes fd.
         int readError = removeFilter(fd, EVFILT_READ);
         int writeError = writes ? removeFilter(fd, EVFILT_WRITE) : 0;
-        if (readError || writeError) throw std::system_error(readError ? readError : writeError, std::generic_category(), "kevent removal failed");
+        if (readError || writeError) throw SocketError(readError ? readError : writeError, "kevent removal failed", fd);
     }
 
     virtual void Wait(std::vector<SocketEvent>& events, int timeoutMs)
@@ -61,7 +61,7 @@ public:
         struct timespec timeout = {timeoutMs / 1000, (timeoutMs % 1000) * 1000000};
         const int count = kevent(mQueue, NULL, 0, ready, M_SERVER_EVENT_BUFFER_SIZE, &timeout);
         if (count < 0 && errno == EINTR) return;
-        if (count < 0) throw std::system_error(errno, std::generic_category(), "kevent wait failed");
+        if (count < 0) throw SocketError(errno, "kevent wait failed", mQueue);
         for (int i = 0; i < count; ++i)
         {
             const int fd = static_cast<int>(ready[i].ident);
@@ -106,7 +106,7 @@ private:
     {
         const int error = apply(fd, filter, flags);
         if (error && !(flags == EV_DELETE && error == ENOENT))
-            throw std::system_error(error, std::generic_category(), "kevent registration failed");
+            throw SocketError(error, "kevent registration failed", fd);
     }
 };
 }

@@ -10,10 +10,10 @@ COPY scripts/ scripts/
 COPY third_party/ third_party/
 COPY includes/ includes/
 COPY srcs/ srcs/
-ARG IRC_VERSION=0.1.0
+ARG IRC_VERSION
 ARG IRC_REVISION=unknown
 ARG SOURCE_DATE_EPOCH
-RUN make -j2 linux VERSION="$IRC_VERSION" REVISION="$IRC_REVISION"
+RUN make -j2 linux VERSION="${IRC_VERSION:-$(cat VERSION)}" REVISION="$IRC_REVISION"
 
 FROM debian:trixie-slim
 

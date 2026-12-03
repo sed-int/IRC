@@ -37,6 +37,21 @@ class BuildInfoTests(unittest.TestCase):
         self.assertIn('"1970-01-01T00:00:00Z"', text)
         self.assertIn('"0.1.0"', text)
 
+    def test_archive_does_not_borrow_enclosing_repository_revision(self):
+        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        subprocess.run(['git', '-C', str(self.root), '-c', 'user.name=Test',
+                        '-c', 'user.email=test@example.invalid', 'commit',
+                        '--quiet', '--allow-empty', '-m', 'fixture'], check=True)
+        archive = self.root / 'archive'
+        archive.mkdir()
+        for name in ['scripts', 'VERSION', 'Makefile', 'srcs']:
+            (self.root / name).rename(archive / name)
+        self.root = archive
+        self.header = archive / '.build/BuildInfo.generated.hpp'
+        result = self.generate()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('"unknown"', self.header.read_text())
+
     def test_noop_preserves_header_but_source_change_updates_it(self):
         self.assertEqual(self.generate('--revision', 'abc123').returncode, 0)
         original = self.header.read_text()

@@ -182,7 +182,7 @@ IRC_PASSWORD=secret IRC_ARGS='--dev --no-banner' make docker-run
 
 로그는 **동기식**으로 stdout과 회전 파일에 함께 기록합니다. 느린 출력 장치에서는 이벤트 루프도 기다릴 수 있습니다. UTC 시각, 레벨, PID와 `event="..."` 필드로 시작·종료, 연결, 요청 명령, 인증, 프로토콜 오류, 소켓 오류와 예외를 추적합니다. `debug`는 송수신 바이트 수와 큐 정보를 더합니다. 현재 `trace` 전용 이벤트는 없으며 `debug` 이상의 기록을 모두 포함합니다.
 
-비밀번호, 채널 키, 메시지 본문과 원시 송수신 데이터는 기록하지 않습니다. 필드의 제어 문자는 이스케이프하고 길이를 제한합니다. 기존 `LOG_ON` 원문 출력은 제거했습니다. `info` 이상은 즉시 flush하고 정상 종료 시 남은 로그를 flush하지만, 정전까지 보장하는 `fsync`는 수행하지 않습니다. 로그 파일을 처음 열지 못하면 시작을 거부하고 stderr로 알립니다. 실행 중 sink 오류는 spdlog의 제한된 stderr 진단으로 알리며 정상 출력 경로와 서버 처리를 계속합니다.
+비밀번호, 채널 키, 메시지 본문과 원시 송수신 데이터는 기록하지 않습니다. 필드의 제어 문자와 비 ASCII 바이트는 `\xHH`로 이스케이프하고 길이를 제한합니다. 기존 `LOG_ON` 원문 출력은 제거했습니다. `info` 이상은 즉시 flush하고 정상 종료 시 남은 로그를 flush하지만, 정전까지 보장하는 `fsync`는 수행하지 않습니다. 로그 파일을 처음 열지 못하면 시작을 거부하고 stderr로 알립니다. 실행 중 sink 오류는 spdlog의 제한된 stderr 진단으로 알리며 정상 출력 경로와 서버 처리를 계속합니다.
 
 버전은 `VERSION` 파일에서 관리합니다. 빌드 시 Git 리비전과 수정 여부(`-dirty`)를 포함하며, Git 정보가 없는 소스 배포본은 `unknown`을 사용합니다. 배포 빌드는 `make VERSION=0.1.0 REVISION=<revision>`으로 지정할 수 있고, `SOURCE_DATE_EPOCH` 환경 변수로 UTC 빌드 시각을 고정할 수 있습니다. 변경 없는 빌드에서는 시각과 생성 헤더를 유지합니다. `make docker-build`도 버전과 리비전을 이미지 빌드에 전달합니다.
 
@@ -311,7 +311,7 @@ documents/                   과제 명세 및 평가 문서
 ## TODO
 
 - [x] C++17 최소 전환 — 빌드·테스트 기준과 소유 포인터 변경, Linux·Docker 검증 ([설계](docs/superpowers/specs/2026-12-02-cpp17-migration-design.md), 완료: 2026-12-02)
-- [x] 로깅·시작 배너 — spdlog 동기식 stdout·회전 파일, 요청·오류·예외 로그, 빌드 정보와 실행 옵션 ([설계](docs/superpowers/specs/2026-12-02-logging-banner-design.md), 완료: 2026-12-02)
+- [x] 로깅·시작 배너 — spdlog 동기식 stdout·회전 파일, 요청·오류·예외 로그, 빌드 정보와 실행 옵션 ([설계](docs/superpowers/specs/2026-12-02-logging-banner-design.md), 완료: 2026-12-03)
 - [ ] 소켓 자원 관리 개선 — 소유 객체의 수명에 따라 소켓을 자동으로 닫아 예외 경로의 정리 단순화
 - [ ] 시간 타입 정리 — 인증 만료 계산에 `std::chrono`의 단조 시계와 시간·기간 타입 적용
 - [ ] 인터페이스 명확화 — `override`, `= delete`, `nullptr`로 재정의·복사·널 포인터 의도 표현

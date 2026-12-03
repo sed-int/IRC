@@ -44,12 +44,19 @@
 - [x] main에서 설정과 로거 수명을 관리하고 연결·명령·인증·오류 지점에 이벤트를 추가한다. LOG_ON 원문 출력을 제거한다.
 - [x] Docker 비특권 로그 디렉터리와 볼륨·추가 실행 옵션, README를 갱신한다.
 - [x] 기본·Clang/UBSan 기존 회귀 테스트, 새 관측 테스트, Docker 로그 지속성을 검증한다.
-- [ ] 전체 변경 독립 리뷰와 diff 검사를 완료하고 최신 main 기준 rebase 후 한 PR로 제출한다.
+- [x] 전체 변경 독립 리뷰와 diff 검사를 완료한다. 통합은 최신 main 기준 rebase 후 하나의 PR로 진행한다.
 
 ## 검증 기록
 
 - 옵션 테스트 RED: 구현 전 RuntimeOptions 헤더 누락으로 컴파일 실패. 로깅 CLI 테스트 RED: 이전 바이너리의 `--help` 미지원으로 실패.
-- `make test test-poller`: 단위 실행 파일 5개, 빌드 메타데이터 3개, 서버 EOF/error 회귀, TCP 18개, 관측 테스트 7개, Poller 5개 통과.
-- Clang 18.1.3 + UBSan (`-fsanitize=undefined -fno-sanitize-recover=all`): 단위·메타데이터·서버 이벤트·TCP 18개·관측 7개 통과.
+- `make test test-poller`: 단위 실행 파일 5개, 빌드 메타데이터 4개, 서버 EOF/error 회귀, TCP 18개, 관측 테스트 8개, Poller 5개 통과.
+- Clang 18.1.3 + UBSan (`-fsanitize=undefined -fno-sanitize-recover=all`): 단위·메타데이터·서버 이벤트·TCP 18개·관측 8개 통과.
 - Docker: Debian 이미지 빌드, UID 10001, 등록/PING, stdout·파일 기록, 볼륨 재사용 시 이전 시작/종료 로그 보존, `IRC_ARGS=--no-banner` 확인. 테스트 컨테이너와 볼륨 정리.
 - macOS/FreeBSD의 네이티브 빌드와 kqueue 실행은 환경 부재로 미검증.
+
+### 독립 리뷰 및 보완 (2026-12-03)
+
+- 제어 문자·비 ASCII 바이트 escaping, 초기 오류 stderr escaping, listener/poller 오류의 fd·operation·errno 보존을 보완했다. 실패하는 회귀 테스트를 확인한 후 수정했으며 단위·서버 이벤트·통합 테스트로 검증했다.
+- 소스 아카이브가 상위 Git 저장소의 revision을 가져오는 문제와 직접 Docker 빌드가 VERSION 변경을 무시하는 문제는 잘못된 배포 식별 정보를 출력하므로 수정 대상으로 판단했다. 아카이브 fixture 및 VERSION=9.8.7 Docker 이미지로 수정 전 오표시와 수정 후 올바른 표시를 확인했다. SOURCE_DATE_EPOCH=0도 검증했다.
+- spdlog 파일 106개는 고정 아카이브와 바이트 단위로 비교했다. 원본을 유지하고 GitHub diff에서는 vendored로 접어 표시한다.
+- 리뷰의 미판정 범위: macOS/FreeBSD 네이티브 실행은 환경 부재로 남긴다. vendored spdlog 내부 전수 리뷰는 수행하지 않고 고정 버전 원본 검증과 실제 sink 동작 테스트를 사용한다.

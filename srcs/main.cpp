@@ -4,6 +4,7 @@
 #include <system_error>
 #include "RuntimeOptions.hpp"
 #include "Logger.hpp"
+#include "SocketError.hpp"
 #include "BuildInfo.hpp"
 #include "StartupBanner.hpp"
 #include "RepositoryFactory.hpp"
@@ -38,7 +39,7 @@ int main(int argc, char* argv[])
     RuntimeOptions options;
     try { options = ParseRuntimeOptions(argc, argv); }
     catch (const std::exception& error) {
-        std::cerr << "Error: " << error.what() << '\n' << RuntimeUsage();
+        std::cerr << "Error: " << Logging::Escape(error.what()) << '\n' << RuntimeUsage();
         return 1;
     }
     if (options.action == RuntimeOptions::Action::Help) { std::cout << RuntimeUsage(); return 0; }
@@ -100,9 +101,12 @@ int main(int argc, char* argv[])
     catch (const std::exception& error)
     {
         const auto* system = dynamic_cast<const std::system_error*>(&error);
+        const auto* socket = dynamic_cast<const SocketError*>(&error);
         Logging::Write(Logging::Level::Critical, "server_error", {
-            {"error", error.what()}, {"errno", system ? std::to_string(system->code().value()) : "n/a"}});
-        std::cerr << "Error: " << error.what() << std::endl;
+            {"error", error.what()}, {"errno", system ? std::to_string(system->code().value()) : "n/a"},
+            {"operation", socket ? socket->operation() : "n/a"},
+            {"fd", socket ? std::to_string(socket->fd()) : "n/a"}});
+        std::cerr << "Error: " << Logging::Escape(error.what()) << std::endl;
         Logging::Shutdown();
         return 1;
     }

@@ -49,6 +49,7 @@ int main(int argc, char** argv) {
     rejects({"ircserv", "6667junk", "secret"});
     rejects({"ircserv", "6667", "secret", "--unknown"});
     assert(Logging::Escape("line\n\x1b\"\\") == "line\\x0a\\x1b\\\"\\\\");
+    assert(Logging::Escape("\xff\xc2\x85\xe2\x80\xa8") == "\\xff\\xc2\\x85\\xe2\\x80\\xa8");
     assert(Logging::Escape(std::string(1000, 'x')).size() < 300);
     options = parse({"ircserv", "6667", "private-password", "--no-color"});
     std::ostringstream banner;

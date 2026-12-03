@@ -157,6 +157,9 @@ class ObservabilityTests(unittest.TestCase):
         self.assertIn('Bind failed', result.stderr)
         self.assertIn('server_error', file.read_text())
         self.assertIn('Bind failed', file.read_text())
+        self.assertIn('operation="Bind failed"', file.read_text())
+        self.assertRegex(file.read_text(), r'fd="\d+"')
+        self.assertNotIn('errno="n/a"', file.read_text())
         self.assertNotIn('FT IRC', result.stdout)
 
     def test_initial_log_file_failure_prevents_startup(self):
@@ -165,6 +168,16 @@ class ObservabilityTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertTrue(result.stderr)
         self.assertNotIn('server_started', result.stdout)
+
+    def test_startup_diagnostic_escapes_control_characters(self):
+        path = self.root / 'bad\n\x1b[31m-path'
+        path.mkdir()
+        result = subprocess.run([BINARY, '0', 'secret', '--log-file', str(path)],
+                                cwd=self.root, capture_output=True, timeout=4)
+        self.assertEqual(result.returncode, 1)
+        self.assertNotIn(b'\x1b', result.stderr)
+        self.assertEqual(result.stderr.count(b'\n'), 1)
+        self.assertIn(b'bad\\x0a\\x1b[31m-path', result.stderr)
 
     @unittest.skipUnless(sys.platform.startswith('linux'), '/dev/full is a Linux failure fixture')
     def test_runtime_file_sink_failure_keeps_stdout_and_server_alive(self):
