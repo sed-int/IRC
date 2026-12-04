@@ -7,6 +7,7 @@
 #include "UserRepository.hpp"
 #include "ChannelRepository.hpp"
 #include "MessageSender.hpp"
+#include "CommandRequests.hpp"
 
 class ChatService
 {
@@ -17,7 +18,7 @@ public:
     void DeleteChannel(int channelId);
     void RemoveUser(int userId);
     std::size_t Broadcast(int channelId, const std::string& message, int excludedUserId = -1);
-    void SendQuit(int userId, const std::string& trailing);
+    void SendQuit(int userId, const Protocol::QuitRequest& request);
     void SendMessageToUser(const std::string& message, int userId);
     void SendFormattedMessageToUser(const std::string& message, int userId, int targetUserId);
     void SendErrorMessageToUser(const std::string& message, int userId, int code, int targetUserId);
@@ -28,25 +29,22 @@ public:
 
     bool IsUserAuthorized(int userId) const;
     void Cap(int userId);
-    void Invite(int userId, const std::vector<std::string>& parameters);
-    void Join(int userId, const std::vector<std::string>& parameters);
-    void Kick(int userId, const std::vector<std::string>& parameters, const std::string& trailing);
-    void Mode(int userId, const std::vector<std::string>& parameters);
-    void Nick(int userId, const std::vector<std::string>& parameters);
-    void Part(int userId, const std::vector<std::string>& parameters);
+    void Invite(int userId, const Protocol::InviteRequest& request);
+    void Join(int userId, const Protocol::JoinRequest& request);
+    void Kick(int userId, const Protocol::KickRequest& request);
+    void Mode(int userId, const Protocol::ModeRequest& request);
+    void Nick(int userId, const Protocol::NickRequest& request);
+    void Part(int userId, const Protocol::PartRequest& request);
     enum class PassResult { Accepted, WrongPassword, Ignored };
-    PassResult Pass(int userId, const std::vector<std::string>& parameters, const std::string& password);
-    void Ping(int userId, const std::vector<std::string>& parameters);
-    void Privmsg(int userId, const std::vector<std::string>& parameters, const std::string& trailing);
-    void Topic(int userId, const std::vector<std::string>& parameters, const std::string& trailing);
-    void User(int userId, const std::vector<std::string>& parameters);
+    PassResult Pass(int userId, const Protocol::PassRequest& request, const std::string& password);
+    void Ping(int userId, const Protocol::PingRequest& request);
+    void Privmsg(int userId, const Protocol::PrivmsgRequest& request);
+    void Topic(int userId, const Protocol::TopicRequest& request);
+    void User(int userId, const Protocol::UserRequest& request);
 
 private:
     typedef std::vector<std::pair<int, std::string> > UserList;
-    typedef std::vector<std::string>	Tokens;
     typedef std::vector<std::pair<int, std::string> > ChannelList;
-    size_t parseParameters(const std::string& parameters, std::vector<std::string>& list);
-    bool checkParse(std::string channelName);
     bool checkInviteOnly(int channelid);
     bool checkInviteOnly(int channelId, int userId, const std::string& channelName);
     bool checkChannelKey(int channelId, int userId, const std::string& channelName, const std::string& parsedKey);
@@ -55,15 +53,11 @@ private:
     bool checkUserLimit(int channelId, int userId, const std::string& channelName);
     bool isMaxUserLimitOn(int channelId);
     std::string getUserNames(int channelId);
-    size_t getUserList(std::string param, UserList& userList);
-    void applyUserMode();
-    void applyChannelMode(int userId, const std::vector<std::string>& parameters);
-    bool divideCommands(Tokens* vec, const std::string& commands, int userId);
-    bool checkParameters(const Tokens& command, const Tokens& parameter, int userId, int channelId);
-    void executeChannelMode(const Tokens& command, const Tokens& parameter, int userId, int channelId);
-    bool isValidName(std::string nickname);
-    size_t getChannelList(std::string param, ChannelList& channelList);
-    void split(const std::string& str, char delimiter, std::vector<std::string>& result);
+    size_t getUserList(const std::vector<std::string>& names, UserList& userList);
+    void applyChannelMode(int userId, const Protocol::ModeRequest& request);
+    bool checkModeOperations(const std::vector<Protocol::ModeOperation>& operations, int userId, int channelId);
+    void executeChannelMode(const std::vector<Protocol::ModeOperation>& operations, int userId, int channelId);
+    size_t getChannelList(const std::vector<std::string>& names, ChannelList& channelList);
     std::string FormatUserMessage(int userId, const std::string& message) const;
     UserRepository& mUsers;
     ChannelRepository& mChannels;

@@ -83,6 +83,8 @@ SRCS	= srcs/main.cpp \
 		  srcs/Server/FileContainer.cpp \
 		  srcs/Server/FixedBufferArray.cpp \
 		  srcs/Protocol/IrcMessageParser.cpp \
+          srcs/Protocol/CommandParser.cpp \
+          srcs/Protocol/ModeParser.cpp \
 		  srcs/Server/Server.cpp
 
 OBJS	= $(SRCS:.cpp=.o)

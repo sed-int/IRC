@@ -4,12 +4,11 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::User(int userId, const std::vector<std::string>& parameters)
+void ChatService::User(int userId, const Protocol::UserRequest& request)
 {
 	UserRepository&	userDB = mUsers;
 
-	if (parameters.size() < 3
-	 || parameters.at(0).length() == 0)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("USER :Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
@@ -22,9 +21,9 @@ void ChatService::User(int userId, const std::vector<std::string>& parameters)
 		return ;
 	}
 
-	std::string userName = parameters.at(0);
-	std::string hostName = parameters.at(1);
-	std::string hostAddress = parameters.at(2);
+	std::string userName = request.username;
+	std::string hostName = request.hostname;
+	std::string hostAddress = request.hostAddress;
 	userDB.SetUserName(userId, userName);
 	userDB.SetHostName(userId, hostName);
 	userDB.SetHostAddress(userId, hostAddress);

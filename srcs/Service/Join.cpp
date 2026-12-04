@@ -6,14 +6,11 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Join(int userId, const std::vector<std::string>& parameters)
+void ChatService::Join(int userId, const Protocol::JoinRequest& request)
 {
 	ChannelRepository&					channelDB = mChannels;
 	UserRepository&						userDB = mUsers;
 	const std::string&			nickname = userDB.GetNickName(userId);
-	std::vector<std::string>	parsedChannelNames;
-	std::vector<std::string>	parsedKeys;
-	size_t						keyCount = 0;
 
 	if (userDB.IsUserAuthorized(userId) == false)
 	{
@@ -22,21 +19,17 @@ void ChatService::Join(int userId, const std::vector<std::string>& parameters)
 		return ;
 	}
 
-	if (parameters.size() < 1)
+	if (request.missing)
 	{
 		SendErrorMessageToUser(nickname + " :Not enough parameters",
 									  userId, M_ERR_NEEDMOREPARAMS, userId);
 		return ;
 	}
 
-	parseParameters(parameters.at(0), parsedChannelNames);
-	if (parameters.size() == 2)
-		keyCount = parseParameters(parameters.at(1), parsedKeys);
-	for (size_t i = 0; i < parsedChannelNames.size(); i++)
+	for (const auto& target : request.targets)
 	{
-		const std::string&	channelName = parsedChannelNames[i];
-
-		if (checkParse(channelName) == false)
+		const std::string& channelName = target.name;
+		if (!target.validName)
 		{
 			SendErrorMessageToUser(channelName + " :Bad Channel Mask",
 										  userId, M_ERR_BADCHANMASK,userId);
@@ -54,7 +47,7 @@ void ChatService::Join(int userId, const std::vector<std::string>& parameters)
 			if (checkInviteOnly(channelId, userId, channelName) == false)
 				continue ;
 			if (checkChannelKey(channelId, userId, channelName,
-								keyCount <= i ? "" : parsedKeys[i]) == false)
+								target.key) == false)
 				continue ;
 			if (checkUserLimit(channelId, userId, channelName) == false)
 				continue ;
@@ -83,29 +76,6 @@ void ChatService::Join(int userId, const std::vector<std::string>& parameters)
 		AnnounceToChannel(":welcome_bot!bot@localhost PRIVMSG " + channelName
 								  + " :Welcome " + nickname + "!", channelId);
 	}
-}
-
-size_t ChatService::parseParameters(const std::string& parameters, std::vector<std::string>& list)
-{
-	std::string::size_type	pos = 0;
-	std::string::size_type	prev = 0;
-
-	while ((pos = parameters.find(',', prev)) != std::string::npos)
-	{
-		list.push_back(parameters.substr(prev, pos - prev));
-		prev = pos + 1;
-	}
-	list.push_back(parameters.substr(prev));
-	return list.size();
-}
-
-bool ChatService::checkParse(std::string channelName)
-{
-	if (channelName[0] == '#'
-	 && channelName.length() > 1
-	 && channelName.length() <= 200)
-		return true;
-	return false;
 }
 
 bool ChatService::checkInviteOnly(int channelid)

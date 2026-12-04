@@ -48,7 +48,7 @@ std::size_t ChatService::Broadcast(int channelId, const std::string& message, in
     return mSender.SendToUsers(recipients, message);
 }
 
-void ChatService::SendQuit(int userId, const std::string& trailing)
+void ChatService::SendQuit(int userId, const Protocol::QuitRequest& request)
 {
     if (!mUsers.IsUserAuthorized(userId)) return;
     std::vector<int> recipients;
@@ -59,7 +59,7 @@ void ChatService::SendQuit(int userId, const std::string& trailing)
         recipients.insert(recipients.end(), members.begin(), members.end());
     }
     recipients.erase(std::remove(recipients.begin(), recipients.end(), userId), recipients.end());
-    std::string reason = trailing.empty() ? ":" + mUsers.GetNickName(userId) + " has quit." : trailing;
+    std::string reason = request.reason.empty() ? ":" + mUsers.GetNickName(userId) + " has quit." : request.reason;
     mSender.SendToUsers(recipients, FormatUserMessage(userId, "QUIT " + reason));
 }
 

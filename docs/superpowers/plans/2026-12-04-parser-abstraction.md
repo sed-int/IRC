@@ -1,6 +1,6 @@
 # Parser Abstraction Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Separate IRC line parsing and command argument decoding from connection identity and service state changes.
 
@@ -31,11 +31,11 @@
 
 **Interfaces:** IMessageParser::Parse(std::string_view) const -> std::optional<Message>; Message owns prefix/command/parameters/trailing/message/rawMessage; CommandContext{int userId; const Message& message}; ICommand::Execute(const CommandContext&); CommandDispatcher::Dispatch(const CommandContext&); Server constructor takes IMessageParser& after IEventPoller&.
 
-- [ ] Reproduce lost fields after copying and residual parameters after reparse using the existing API. Run the old implementation and observe assertion failure.
-- [ ] Add parser tests for prefix, casing, blank/malformed lines, repeated spaces, absent/empty trailing, exact ending spaces, copied/moved results and expired input; migrate them to new API.
-- [ ] Implement stateless IrcMessageParser, owning Message, context and injection; migrate existing commands without changing service signatures yet.
-- [ ] Extend server event test to inject rejection/transformation and verify real dispatched identity. Run unit and TCP suites, expected all pass.
-- [ ] Commit coherent parser/context change.
+- [x] Reproduce lost fields after copying and residual parameters after reparse using the existing API. Run the old implementation and observe assertion failure.
+- [x] Add parser tests for prefix, casing, blank/malformed lines, repeated spaces, absent/empty trailing, exact ending spaces, copied/moved results and expired input; migrate them to new API.
+- [x] Implement stateless IrcMessageParser, owning Message, context and injection; migrate existing commands without changing service signatures yet.
+- [x] Extend server event test to inject rejection/transformation and verify real dispatched identity. Run unit and TCP suites, expected all pass.
+- [x] Commit coherent parser/context change.
 
 ### Task 2: Typed command requests and pure decoders
 
@@ -43,17 +43,17 @@
 
 **Interfaces:** namespace Protocol provides DecodeJoin/Part/Kick/Privmsg/Mode/Nick/Pass/User/Invite/Topic/Ping/Pong/Quit(const Message&) returning corresponding named request types. Requests explicitly represent missing fields and diagnostics. ModeRequest contains target, query, syntaxError, ordered ModeOperation{mode, argument, limit, error}; service checks diagnostics in original order. ChatService entry points accept const request references; no raw-vector compatibility overloads.
 
-- [ ] Characterize existing wire behavior: error priorities, comma lists, key matching, MODE invalid syntax, numeric boundary, no partial changes on validation error. Run against baseline binary.
-- [ ] Add unit expectations for typed requests and reproduce MODE missing-target argument reuse on TCP (known cursor defect); observe failure before fixing.
-- [ ] Implement pure decoders and move syntax/numeric validation out of service, preserving diagnostic order and per-command list policies. Convert simple commands and service entry points, then lists, then MODE.
-- [ ] Run decoder units and TCP characterization; expect existing behavior except documented memory/value/cursor bug fixes. Run full suite.
-- [ ] Commit request decoding and service boundary change.
+- [x] Characterize existing wire behavior: error priorities, comma lists, key matching, MODE invalid syntax, numeric boundary, no partial changes on validation error. Run against baseline binary.
+- [x] Add unit expectations for typed requests and reproduce MODE missing-target argument reuse on TCP (known cursor defect); observe failure before fixing.
+- [x] Implement pure decoders and move syntax/numeric validation out of service, preserving diagnostic order and per-command list policies. Convert simple commands and service entry points, then lists, then MODE.
+- [x] Run decoder units and TCP characterization; expect existing behavior except documented memory/value/cursor bug fixes. Run full suite.
+- [x] Commit request decoding and service boundary change.
 
 ### Task 3: Verification, documentation and PR
 
 **Files:** README.md, design/plan verification records, tests as justified by review.
 
-- [ ] Update architecture and usage explanations; check TODO only after tests pass.
+- [x] Update architecture and usage explanations; check TODO only after tests pass.
 - [ ] Run GCC make test test-poller, Clang UBSan full suite, Docker build plus representative TCP smoke. Record native BSD unavailable.
 - [ ] Obtain one independent whole-branch review; reproduce and fix important findings, rerun affected verification.
 - [ ] Commit docs/fixes, fetch and rebase latest origin/main, inspect diff and commits, run needed post-rebase checks, push branch and create concise structured PR. Never merge.

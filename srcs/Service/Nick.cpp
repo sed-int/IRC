@@ -4,32 +4,20 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-bool ChatService::isValidName(std::string nickname)
-{
-	char firstChar = nickname.at(0);
-
-	if (firstChar == '#' || firstChar == '&' || firstChar == ':')
-	{
-		return false;
-	}
-
-	return true;
-}
-
-void ChatService::Nick(int userId, const std::vector<std::string>& parameters)
+void ChatService::Nick(int userId, const Protocol::NickRequest& request)
 {
 	UserRepository&		userDB = mUsers;
 
-	if (parameters.empty())
+	if (!request.nickname)
 	{
 		SendErrorMessageToUser(":No nickname given", userId,
 									  M_ERR_NONICKNAMEGIVEN, userId);
 		return ;
 	}
 
-	std::string nickname = parameters.at(0);
+	std::string nickname = *request.nickname;
 
-	if (isValidName(nickname) == false)
+	if (!request.validName)
 	{
 		SendErrorMessageToUser(nickname + " :Erroneus nickname",
 									  userId, M_ERR_ERRONEUSNICKNAME, userId);

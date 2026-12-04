@@ -1,11 +1,11 @@
 #include "ModeCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
 ModeCommand::ModeCommand(ChatService& chat)
     : mChat(chat) {}
 
 void ModeCommand::Execute(const CommandContext& context)
 {
-    mChat.Mode(context.userId, context.message.GetParameters());
+    mChat.Mode(context.userId, Protocol::DecodeMode(context.message));
 }

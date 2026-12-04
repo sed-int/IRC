@@ -1,4 +1,3 @@
-#include <sstream>
 #include <limits>
 #include <string>
 #include <vector>
@@ -9,11 +8,11 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Mode(int userId, const std::vector<std::string>& parameters)
+void ChatService::Mode(int userId, const Protocol::ModeRequest& request)
 {
 	UserRepository&	userDB = mUsers;
 
-	if (parameters.size() < 1)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("Not enough parameters for MODE command",
 									   userId, M_ERR_NEEDMOREPARAMS,
@@ -28,27 +27,14 @@ void ChatService::Mode(int userId, const std::vector<std::string>& parameters)
 		return ;
 	}
 
-	if (parameters[0][0] != '#'
-	 && parameters[0][0] != '&')
-	{
-		applyUserMode();
-	}
-	else
-	{
-		applyChannelMode(userId, parameters);
-	}
+    if (request.channelTarget) applyChannelMode(userId, request);
 }
 
-void ChatService::applyUserMode()
-{
-
-}
-
-void ChatService::applyChannelMode(int userId, const std::vector<std::string>& parameters)
+void ChatService::applyChannelMode(int userId, const Protocol::ModeRequest& request)
 {
 	ChannelRepository&	channelDB = mChannels;
 
-	std::string	channelName = parameters[0];
+	const std::string& channelName = request.target;
 
 	int	channelId = channelDB.GetChannelIdByName(channelName);
 	if (channelId == -1)
@@ -59,7 +45,7 @@ void ChatService::applyChannelMode(int userId, const std::vector<std::string>& p
 		return ;
 	}
 
-	if (parameters.size() < 2)
+	if (request.query)
 	{
 		std::string	modeis;
 		unsigned int	flags = channelDB.GetChannelFlag(channelId);
@@ -81,19 +67,15 @@ void ChatService::applyChannelMode(int userId, const std::vector<std::string>& p
 		return ;
 	}
 
-	std::string command = parameters[1];
-	if (command[0] != '+' && command[0] != '-')
-	{
-		SendErrorMessageToUser(":Invalid command value", userId,
-									  M_ERR_NEEDMOREPARAMS, userId);
-		return ;
-	}
-
-	Tokens	commandVec;
-	if (divideCommands(&commandVec, command, userId) == false)
-	{
-		return ;
-	}
+    if (request.syntaxError == Protocol::ModeSyntaxError::InvalidSign) {
+        SendErrorMessageToUser(":Invalid command value", userId, M_ERR_NEEDMOREPARAMS, userId);
+        return;
+    }
+    if (request.syntaxError == Protocol::ModeSyntaxError::UnknownMode) {
+        SendErrorMessageToUser(std::string(1, request.unknownMode) + " :is unknown mode char to me",
+                               userId, M_ERR_UNKNOWNMODE, userId);
+        return;
+    }
 
 	if (channelDB.IsUserOperator(channelId, userId) == false)
 	{
@@ -102,182 +84,62 @@ void ChatService::applyChannelMode(int userId, const std::vector<std::string>& p
 									  userId, M_ERR_CHANOPRIVSNEEDED, userId);
 		return ;
 	}
-	Tokens	parametersVec = Tokens(parameters.begin() + 2,
-			parameters.end());
-	if (checkParameters(commandVec, parametersVec, userId, channelId) == false)
-	{
-		return ;
-	}
-
-	executeChannelMode(commandVec, parametersVec, userId, channelId);
+    if (!checkModeOperations(request.operations, userId, channelId)) return;
+    executeChannelMode(request.operations, userId, channelId);
 }
 
-bool ChatService::divideCommands(Tokens* vec, const std::string& commands, int userId)
+bool ChatService::checkModeOperations(const std::vector<Protocol::ModeOperation>& operations,
+                                      int userId, int channelId)
 {
-	static const std::string	commandLUT = "itkol";
-	std::string					sign(1, commands[0]);
-	std::string					buffer;
-	std::string					commandsNoSign = commands.substr(1);
-
-	(*vec).clear();
-	for (std::size_t i = 0; i < commandsNoSign.size(); ++i)
-	{
-		bool	exist = false;
-		for (std::size_t j = 0; j < commandLUT.size(); ++j)
-		{
-			if (commandsNoSign[i] == commandLUT[j])
-			{
-				buffer = sign + commandsNoSign[i];
-				(*vec).push_back(buffer);
-				exist = true;
-				break;
-			}
-		}
-		if (exist == false)
-		{
-			(*vec).clear();
-			SendErrorMessageToUser(std::string(1, commandsNoSign[i])
-													   + " :is unknown mode char to me",
-														 userId, M_ERR_UNKNOWNMODE, userId);
-			return (false);
-		}
-	}
-	return (true);
+    const auto channelName = mChannels.GetChannelName(channelId);
+    const auto flags = mChannels.GetChannelFlag(channelId);
+    // Preserve ordered validation against the state before any operation executes.
+    for (const auto& operation : operations) {
+        if (operation.error == Protocol::ModeArgumentError::Missing) {
+            SendErrorMessageToUser("Not enough parameters for MODE command",
+                                  userId, M_ERR_NEEDMOREPARAMS, userId);
+            return false;
+        }
+        if (operation.mode == "+l" && (operation.error == Protocol::ModeArgumentError::InvalidLimit
+            || operation.limit < mChannels.GetCurrentUsersInChannel(channelId))) {
+            SendErrorMessageToUser(channelName + " :Invalid parameter value for +l",
+                                  userId, M_ERR_NEEDMOREPARAMS, userId);
+            return false;
+        }
+        if (operation.mode == "+o"
+            && !mChannels.IsUserInChannel(channelId, mUsers.GetUserIdByNickName(operation.argument))) {
+            SendErrorMessageToUser(operation.argument + " " + channelName + " :They aren't on that channel",
+                                  userId, M_ERR_USERNOTINCHANNEL, userId);
+            return false;
+        }
+        const char* error = nullptr;
+        if (operation.mode == "-k" && !(flags & M_FLAG_CHANNEL_PASSWORD_CHECK_ON))
+            error = " :No password is set";
+        else if (operation.mode == "-l" && !(flags & M_FLAG_CHANNEL_MAX_USER_LIMIT_ON))
+            error = " :User limit is net set";
+        else if (operation.mode == "-i" && !(flags & M_FLAG_CHANNEL_INVITE_ONLY))
+            error = " :Invite only mode is not set";
+        else if (operation.mode == "+t" && (flags & M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY))
+            error = " :Topic operator only mode is already set";
+        else if (operation.mode == "-t" && !(flags & M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY))
+            error = " :Topic operator only mode is not set";
+        if (error) {
+            SendErrorMessageToUser(channelName + error, userId, M_ERR_CHANOPRIVSNEEDED, userId);
+            return false;
+        }
+    }
+    return true;
 }
 
-bool ChatService::checkParameters(const Tokens& command, const Tokens& parameter, int userId, int channelId)
-{
-	UserRepository&		userDB = mUsers;
-	ChannelRepository&	channelDB = mChannels;
-
-	Tokens::const_iterator	pit = parameter.begin();
-
-	for (Tokens::const_iterator it = command.begin(); it != command.end(); ++it)
-	{
-		if (*it == "+k")
-		{
-			if (pit == parameter.end() || (*pit).empty())
-			{
-				SendErrorMessageToUser("Not enough parameters for MODE command",
-											  userId, M_ERR_NEEDMOREPARAMS, userId);
-				return (false);
-			}
-			++pit;
-		}
-		else if (*it == "-k")
-		{
-			if ((channelDB.GetChannelFlag(channelId) & M_FLAG_CHANNEL_PASSWORD_CHECK_ON) == 0)
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :No password is set",
-											  userId, M_ERR_CHANOPRIVSNEEDED, userId);
-				return (false);
-			}
-		}
-		else if (*it == "+o")
-		{
-			if (pit == parameter.end() || (*pit).empty())
-			{
-				SendErrorMessageToUser("Not enough parameters for MODE command",
-											  userId, M_ERR_NEEDMOREPARAMS, userId);
-				return (false);
-			}
-			if (channelDB.IsUserInChannel(channelId, userDB.GetUserIdByNickName(*pit)) == false)
-			{
-				SendErrorMessageToUser(*pit + " " + channelDB.GetChannelName(channelId)
-											+ " :They aren't on that channel",
-											  userId, M_ERR_USERNOTINCHANNEL, userId);
-				return (false);
-			}
-			++pit;
-		}
-		else if (*it == "-o")
-		{
-			if (pit == parameter.end() || (*pit).empty())
-			{
-				SendErrorMessageToUser("Not enough parameters for MODE command",
-											  userId, M_ERR_NEEDMOREPARAMS, userId);
-				return (false);
-			}
-			++pit;
-		}
-		else if (*it == "+l")
-		{
-			if (pit == parameter.end() || (*pit).empty())
-			{
-				SendErrorMessageToUser("Not enough parameters for MODE command",
-											  userId, M_ERR_NEEDMOREPARAMS, userId);
-				return (false);
-			}
-
-			std::istringstream	iss(*pit);
-			unsigned long	buffer = 0;
-			iss >> buffer;
-			if (iss.fail() || !iss.eof() || (*pit)[0] == '-' || buffer == 0 || buffer > std::numeric_limits<unsigned int>::max()
-					|| buffer < channelDB.GetCurrentUsersInChannel(channelId))
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :Invalid parameter value for +l",
-											  userId, M_ERR_NEEDMOREPARAMS, userId);
-				return (false);
-			}
-			++pit;
-		}
-		else if (*it == "-l")
-		{
-			if ((channelDB.GetChannelFlag(channelId) & M_FLAG_CHANNEL_MAX_USER_LIMIT_ON) == 0)
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :User limit is net set",
-											  userId, M_ERR_CHANOPRIVSNEEDED, userId);
-				return (false);
-			}
-		}
-		else if (*it == "-i")
-		{
-			if ((channelDB.GetChannelFlag(channelId) & M_FLAG_CHANNEL_INVITE_ONLY) == 0)
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :Invite only mode is not set",
-											  userId, M_ERR_CHANOPRIVSNEEDED, userId);
-				return (false);
-			}
-		}
-		else if (*it == "+t")
-		{
-			if ((channelDB.GetChannelFlag(channelId) & M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY) != 0)
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :Topic operator only mode is already set",
-											  userId, M_ERR_CHANOPRIVSNEEDED, userId);
-				return (false);
-			}
-		}
-		else if (*it == "-t")
-		{
-			if ((channelDB.GetChannelFlag(channelId) & M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY) == 0)
-			{
-				SendErrorMessageToUser(channelDB.GetChannelName(channelId)
-											+ " :Topic operator only mode is not set",
-											  userId, M_ERR_CHANOPRIVSNEEDED, userId);
-				return (false);
-			}
-		}
-	}
-	return (true);
-}
-
-void ChatService::executeChannelMode(const Tokens& command, const Tokens& parameter, int userId, int channelId)
+void ChatService::executeChannelMode(const std::vector<Protocol::ModeOperation>& operations, int userId, int channelId)
 {
 	UserRepository&		userDB = mUsers;
 	ChannelRepository&	channelDB = mChannels;
 	std::string	channelName = channelDB.GetChannelName(channelId);
 
-	Tokens::const_iterator	pit = parameter.begin();
-
-	for (Tokens::const_iterator it = command.begin(); it != command.end(); ++it)
+	for (const auto& operation : operations)
 	{
-		if (*it == "+i")
+		if (operation.mode == "+i")
 		{
 			channelDB.AddChannelFlag(channelId, M_FLAG_CHANNEL_INVITE_ONLY);
 			AnnounceFormattedToChannel(
@@ -285,7 +147,7 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 					+ " has set mode +i on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "-i")
+		else if (operation.mode == "-i")
 		{
 			channelDB.RemoveChannelFlag(channelId, M_FLAG_CHANNEL_INVITE_ONLY);
 			AnnounceFormattedToChannel(
@@ -293,7 +155,7 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 					+ " has removed mode +i on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "+t")
+		else if (operation.mode == "+t")
 		{
 			channelDB.AddChannelFlag(channelId, M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY);
 			AnnounceFormattedToChannel(
@@ -301,7 +163,7 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 					+ " has set mode +t on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "-t")
+		else if (operation.mode == "-t")
 		{
 			channelDB.RemoveChannelFlag(channelId, M_FLAG_CHANNEL_TOPIC_OPERATOR_ONLY);
 			AnnounceFormattedToChannel(
@@ -309,16 +171,16 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 					+ " has removed mode -t on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "+k")
+		else if (operation.mode == "+k")
 		{
 			channelDB.AddChannelFlag(channelId, M_FLAG_CHANNEL_PASSWORD_CHECK_ON);
-			channelDB.SetChannelPassword(channelId, *pit++);
+			channelDB.SetChannelPassword(channelId, operation.argument);
 			AnnounceFormattedToChannel(
 					"NOTICE " + channelName + " :" + userDB.GetNickName(userId)
 					+ " has set mode +k on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "-k")
+		else if (operation.mode == "-k")
 		{
 			channelDB.RemoveChannelFlag(channelId, M_FLAG_CHANNEL_PASSWORD_CHECK_ON);
 			channelDB.SetChannelPassword(channelId, "");
@@ -327,13 +189,13 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 					+ " has removed mode -k on " + channelName
 					,channelId, userId);
 		}
-		else if (*it == "+o")
+		else if (operation.mode == "+o")
 		{
-			const int targetUserId = userDB.GetUserIdByNickName(*pit);
+			const int targetUserId = userDB.GetUserIdByNickName(operation.argument);
 			if (targetUserId == -1)
 			{
 				// 401 A X :No such nick
-				SendErrorMessageToUser(*pit + " :No such nick",
+				SendErrorMessageToUser(operation.argument + " :No such nick",
 											  userId, M_ERR_NOSUCHNICK, userId);
 			}
 			else
@@ -341,18 +203,17 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 				channelDB.AddOperatorIntoChannel(channelId, targetUserId);
 				AnnounceFormattedToChannel(
 						"NOTICE " + channelName + " :" + userDB.GetNickName(userId)
-						+ " has given channel operator status to " + *pit + " on " + channelName
+						+ " has given channel operator status to " + operation.argument + " on " + channelName
 						,channelId, userId);
-				++pit;
 			}
 		}
-		else if (*it == "-o")
+		else if (operation.mode == "-o")
 		{
-			const int targetUserId = userDB.GetUserIdByNickName(*pit);
+			const int targetUserId = userDB.GetUserIdByNickName(operation.argument);
 			if (targetUserId == -1)
 			{
 				// 401 A X :No such nick
-				SendErrorMessageToUser(*pit + " :No such nick",
+				SendErrorMessageToUser(operation.argument + " :No such nick",
 											  userId, M_ERR_NOSUCHNICK, userId);
 			}
 			else
@@ -360,26 +221,20 @@ void ChatService::executeChannelMode(const Tokens& command, const Tokens& parame
 				channelDB.RemoveOperatorFromChannel(channelId, targetUserId);
 				AnnounceFormattedToChannel(
 						"NOTICE " + channelName + " :" + userDB.GetNickName(userId)
-						+ " has taken channel operator status to " + *pit + " on " + channelName
+						+ " has taken channel operator status to " + operation.argument + " on " + channelName
 						,channelId, userId);
-				++pit;
 			}
 		}
-		else if (*it == "+l")
+		else if (operation.mode == "+l")
 		{
-			std::istringstream	iss(*pit);
-			unsigned int		limit;
-
-			iss >> limit;
 			channelDB.AddChannelFlag(channelId, M_FLAG_CHANNEL_MAX_USER_LIMIT_ON);
-			channelDB.SetMaxUsersInChannel(channelId, limit);
+			channelDB.SetMaxUsersInChannel(channelId, operation.limit);
 			AnnounceFormattedToChannel(
 					"NOTICE " + channelName + " :" + userDB.GetNickName(userId)
-					+ " has set mode +l " + *pit + " on " + channelName
+					+ " has set mode +l " + operation.argument + " on " + channelName
 					,channelId, userId);
-			++pit;
 		}
-		else if (*it == "-l")
+		else if (operation.mode == "-l")
 		{
 			channelDB.RemoveChannelFlag(channelId, M_FLAG_CHANNEL_MAX_USER_LIMIT_ON);
 			channelDB.SetMaxUsersInChannel(channelId, std::numeric_limits<unsigned int>::max());
