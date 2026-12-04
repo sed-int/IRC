@@ -54,6 +54,18 @@
 **Files:** README.md, design/plan verification records, tests as justified by review.
 
 - [x] Update architecture and usage explanations; check TODO only after tests pass.
-- [ ] Run GCC make test test-poller, Clang UBSan full suite, Docker build plus representative TCP smoke. Record native BSD unavailable.
-- [ ] Obtain one independent whole-branch review; reproduce and fix important findings, rerun affected verification.
-- [ ] Commit docs/fixes, fetch and rebase latest origin/main, inspect diff and commits, run needed post-rebase checks, push branch and create concise structured PR. Never merge.
+- [x] Run GCC make test test-poller, Clang UBSan full suite, Docker build plus representative TCP smoke. Record native BSD unavailable.
+- [x] Obtain one independent whole-branch review; reproduce and fix important findings, rerun affected verification.
+- [x] Fetch and rebase latest origin/main, inspect diff and commits, run needed post-rebase checks.
+
+검증 기록을 커밋한 뒤 브랜치를 push하고 공통 템플릿으로 PR을 생성한다. 병합은 하지 않는다.
+
+## Verification record — 2026-12-04
+
+- GCC `make test test-poller`: 단위 실행 파일 9개, 메타데이터 4개, 서버 이벤트 테스트, 기존 TCP 18개, 관측 8개, 연결 정책 TCP 8개, 파서 TCP 7개, poller 5개 통과.
+- `make test test-poller CXX=clang++ CXXFLAGS='-std=c++17 -pedantic-errors -Wall -Wextra -Werror -O1 -g -fsanitize=undefined -fno-sanitize-recover=all'`: 위 전체 범위 통과. Makefile 기본값에 덮이지 않도록 컴파일러와 옵션을 make 인자로 지정했다.
+- Docker `ft-irc:parser` 빌드와 컨테이너 TCP 파서 회귀 7개 통과. UID/GID 10001, 테스트 컨테이너 자동 삭제 확인.
+- 최신 origin/main 347e8fd로 rebase: 이미 최신 상태. 이후 Linux 빌드, 파서 TCP 7개, diff 검사 통과.
+- 독립 코드 리뷰: Critical/Important 없음. 새 IRC 문법 확장과 혼합 MODE 부호 지원은 이 리팩터링에 포함하지 않았다. 네이티브 BSD/macOS 실행은 환경 부재로 미검증.
+- 비차단 후속: CommandParser.cpp의 목록 분리 주석은 PRIVMSG의 과거 구현을 정확히 설명하지 못한다. 과거 마지막 빈 수신자는 서비스에서 무시됐으며, 현재도 동일한 wire 동작을 유지한다.
+- 의도한 결함 수정: Message 복사 필드 손실과 파싱 상태 잔류를 제거했다. `MODE #room -oo missing bob`은 없는 첫 대상에 401을 반환한 뒤 bob을 정상 처리한다. 기존 인자 재사용 결함은 TCP RED → GREEN으로 확인했다.
