@@ -1,11 +1,11 @@
 #include "PrivmsgCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
 PrivmsgCommand::PrivmsgCommand(ChatService& chat)
     : mChat(chat) {}
 
-void PrivmsgCommand::Execute(const Message& message)
+void PrivmsgCommand::Execute(const CommandContext& context)
 {
-    mChat.Privmsg(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Privmsg(context.userId, Protocol::DecodePrivmsg(context.message));
 }

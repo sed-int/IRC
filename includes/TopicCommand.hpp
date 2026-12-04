@@ -7,7 +7,7 @@ class TopicCommand : public ICommand
 {
 public:
     TopicCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     TopicCommand(const TopicCommand&);

@@ -1,10 +1,10 @@
 #ifndef ICOMMAND_HPP
 #define ICOMMAND_HPP
-class Message;
+#include "CommandContext.hpp"
 class ICommand
 {
 public:
     virtual ~ICommand() {}
-    virtual void Execute(const Message& message) = 0;
+    virtual void Execute(const CommandContext& context) = 0;
 };
 #endif

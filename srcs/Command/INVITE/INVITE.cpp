@@ -1,11 +1,11 @@
 #include "InviteCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
 InviteCommand::InviteCommand(ChatService& chat)
     : mChat(chat) {}
 
-void InviteCommand::Execute(const Message& message)
+void InviteCommand::Execute(const CommandContext& context)
 {
-    mChat.Invite(message.GetUserId(), message.GetParameters());
+    mChat.Invite(context.userId, Protocol::DecodeInvite(context.message));
 }

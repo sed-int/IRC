@@ -3,11 +3,11 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Ping(int userId, const std::vector<std::string>& parameters)
+void ChatService::Ping(int userId, const Protocol::PingRequest& request)
 {
 	UserRepository&			userDB = mUsers;
 
-	if (parameters.size() == 0)
+	if (!request.token)
 	{
 		SendErrorMessageToUser("PING :Not enough parameters",
 									  userId, M_ERR_NEEDMOREPARAMS, userId);
@@ -21,7 +21,7 @@ void ChatService::Ping(int userId, const std::vector<std::string>& parameters)
 		return ;
 	}
 
-	const std::string&	token = parameters.at(0);
+	const std::string&	token = *request.token;
 	std::string	hostname
 		= userDB.GetNickName(userId)
 		+ "!" + userDB.GetUserName(userId)

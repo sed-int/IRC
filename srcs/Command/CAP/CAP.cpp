@@ -5,7 +5,7 @@
 CapCommand::CapCommand(ChatService& chat)
     : mChat(chat) {}
 
-void CapCommand::Execute(const Message& message)
+void CapCommand::Execute(const CommandContext& context)
 {
-    mChat.Cap(message.GetUserId());
+    mChat.Cap(context.userId);
 }

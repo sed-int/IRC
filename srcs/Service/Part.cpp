@@ -7,13 +7,10 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-size_t ChatService::getChannelList(std::string param, ChannelList& channelList)
+size_t ChatService::getChannelList(const std::vector<std::string>& names, ChannelList& channelList)
 {
 	ChannelRepository&			channelDB = mChannels;
-	std::istringstream	iss(param);
-	std::string			channelName;
-
-	while (std::getline(iss, channelName, ','))
+	for (const auto& channelName : names)
 	{
 		int channelId = channelDB.GetChannelIdByName(channelName);
 		channelList.push_back(std::make_pair(channelId, channelName));
@@ -22,12 +19,12 @@ size_t ChatService::getChannelList(std::string param, ChannelList& channelList)
 	return channelList.size();
 }
 
-void ChatService::Part(int userId, const std::vector<std::string>& parameters)
+void ChatService::Part(int userId, const Protocol::PartRequest& request)
 {
 	ChannelRepository&	channelDB = mChannels;
 	UserRepository&		userDB = mUsers;
 
-	if (parameters.size() == 0)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("PART :Not enough parameters",
 									  userId, M_ERR_NEEDMOREPARAMS, userId);
@@ -42,7 +39,7 @@ void ChatService::Part(int userId, const std::vector<std::string>& parameters)
 	}
 
 	ChannelList channelsToPart;
-	getChannelList(parameters.at(0), channelsToPart);
+	getChannelList(request.channels, channelsToPart);
 
 	ChannelList::iterator it;
 	for (it = channelsToPart.begin(); it != channelsToPart.end(); it++)

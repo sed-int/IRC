@@ -7,12 +7,12 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Invite(int userId, const std::vector<std::string>& parameters)
+void ChatService::Invite(int userId, const Protocol::InviteRequest& request)
 {
 	ChannelRepository&	channelDB = mChannels;
 	UserRepository&		userDB = mUsers;
 
-	if (parameters.size() < 2)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("INVITE :Not enough parameters",
 									  userId, M_ERR_NEEDMOREPARAMS, userId);
@@ -26,9 +26,9 @@ void ChatService::Invite(int userId, const std::vector<std::string>& parameters)
 		return ;
 	}
 
-	const std::string&	inviteeNickname = parameters.at(0);
+	const std::string&	inviteeNickname = request.nickname;
 	int					inviteeId = userDB.GetUserIdByNickName(inviteeNickname);
-	const std::string&	channelName = parameters.at(1);
+	const std::string&	channelName = request.channel;
 	int					channelId = channelDB.GetChannelIdByName(channelName);
 
 	if (channelId == -1)

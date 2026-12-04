@@ -7,7 +7,7 @@ class JoinCommand : public ICommand
 {
 public:
     JoinCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     JoinCommand(const JoinCommand&);

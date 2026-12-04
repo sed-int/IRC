@@ -1,11 +1,11 @@
 #include "KickCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
 KickCommand::KickCommand(ChatService& chat)
     : mChat(chat) {}
 
-void KickCommand::Execute(const Message& message)
+void KickCommand::Execute(const CommandContext& context)
 {
-    mChat.Kick(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Kick(context.userId, Protocol::DecodeKick(context.message));
 }

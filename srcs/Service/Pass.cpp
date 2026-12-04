@@ -4,11 +4,11 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-ChatService::PassResult ChatService::Pass(int userId, const std::vector<std::string>& parameters, const std::string& password)
+ChatService::PassResult ChatService::Pass(int userId, const Protocol::PassRequest& request, const std::string& password)
 {
 	UserRepository&	userDB = mUsers;
 
-	if (parameters.size() == 0)
+	if (!request.password)
 	{
 		SendErrorMessageToUser("PASS :Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
@@ -22,7 +22,7 @@ ChatService::PassResult ChatService::Pass(int userId, const std::vector<std::str
 		return PassResult::Ignored;
 	}
 
-	const std::string&	inputPassword = parameters.at(0);
+	const std::string&	inputPassword = *request.password;
 
 	if (password != inputPassword)
 	{

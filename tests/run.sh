@@ -25,8 +25,13 @@ $compiler $flags $includes tests/core_test.cpp $repositories \
     srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp "$logger" -o "$build_dir/core"
 "$build_dir/core"
 $compiler $flags -Iincludes tests/dispatcher_test.cpp srcs/Command/CommandDispatcher.cpp \
-    srcs/Server/Message/Message.cpp -o "$build_dir/dispatcher"
+    srcs/Protocol/IrcMessageParser.cpp -o "$build_dir/dispatcher"
 "$build_dir/dispatcher"
+$compiler $flags -Iincludes tests/parser_test.cpp srcs/Protocol/IrcMessageParser.cpp -o "$build_dir/parser"
+"$build_dir/parser"
+$compiler $flags -Iincludes tests/command_parser_test.cpp srcs/Protocol/IrcMessageParser.cpp \
+    srcs/Protocol/CommandParser.cpp srcs/Protocol/ModeParser.cpp -o "$build_dir/command-parser"
+"$build_dir/command-parser"
 $compiler $flags $includes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
     srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp "$logger" -o "$build_dir/sender"
 "$build_dir/sender"
@@ -54,4 +59,5 @@ if [ "${1:-}" != "--unit" ]; then
     python3 tests/integration.py "$build_dir/ircserv"
     python3 tests/observability.py "$build_dir/ircserv"
     python3 tests/connection_integration.py "$build_dir/ircserv"
+    python3 tests/parser_integration.py "$build_dir/ircserv"
 fi

@@ -7,13 +7,10 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-size_t ChatService::getUserList(std::string param, UserList& userList)
+size_t ChatService::getUserList(const std::vector<std::string>& names, UserList& userList)
 {
 	UserRepository&				userDB = mUsers;
-	std::istringstream	iss(param);
-	std::string			userName;
-
-	while (std::getline(iss, userName, ','))
+	for (const auto& userName : names)
 	{
 		int userId = userDB.GetUserIdByNickName(userName);
 		userList.push_back(std::make_pair(userId, userName));
@@ -22,7 +19,7 @@ size_t ChatService::getUserList(std::string param, UserList& userList)
 	return userList.size();
 }
 
-void ChatService::Kick(int userId, const std::vector<std::string>& parameters, const std::string& trailing)
+void ChatService::Kick(int userId, const Protocol::KickRequest& request)
 {
 	ChannelRepository&			channelDB = mChannels;
 	UserRepository&				userDB = mUsers;
@@ -34,13 +31,13 @@ void ChatService::Kick(int userId, const std::vector<std::string>& parameters, c
 		return ;
 	}
 
-	if (parameters.size() < 2)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("KICK :Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
 		return ;
 	}
-	const std::string& channelName = parameters.at(0);
+	const std::string& channelName = request.channel;
 	const int channelId = channelDB.GetChannelIdByName(channelName);
 	if (channelId == -1)
 	{
@@ -63,12 +60,11 @@ void ChatService::Kick(int userId, const std::vector<std::string>& parameters, c
 	}
 
 	UserList			kickUsers;
-	const std::string& 	user = parameters.at(1);
-	std::string 		comment = trailing;
+	std::string 		comment = request.reason;
 	if (comment == "")
 		comment = ":";
 
-	getUserList(user, kickUsers);
+	getUserList(request.nicknames, kickUsers);
 
 	UserList::iterator it;
 

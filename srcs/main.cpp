@@ -13,6 +13,7 @@
 #include "SocketMessageSender.hpp"
 #include "OutgoingMessageQueue.hpp"
 #include "Server.hpp"
+#include "IrcMessageParser.hpp"
 #include "EventPollerFactory.hpp"
 #include "CapCommand.hpp"
 #include "InviteCommand.hpp"
@@ -57,7 +58,8 @@ int main(int argc, char* argv[])
         ChatService chat(users, channels, sender);
         CommandDispatcher commands;
         std::unique_ptr<IEventPoller> poller = CreateEventPoller();
-        Server server(options.port, users, chat, commands, output, *poller, options.connection);
+        IrcMessageParser parser;
+        Server server(options.port, users, chat, commands, output, *poller, parser, options.connection);
         server.SetServerPassword(options.password);
         CapCommand cap(chat);
         InviteCommand invite(chat);

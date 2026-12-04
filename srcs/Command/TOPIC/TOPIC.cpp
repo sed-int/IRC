@@ -1,11 +1,11 @@
 #include "TopicCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
 TopicCommand::TopicCommand(ChatService& chat)
     : mChat(chat) {}
 
-void TopicCommand::Execute(const Message& message)
+void TopicCommand::Execute(const CommandContext& context)
 {
-    mChat.Topic(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Topic(context.userId, Protocol::DecodeTopic(context.message));
 }

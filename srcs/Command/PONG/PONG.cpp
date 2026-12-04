@@ -1,10 +1,8 @@
 #include "PongCommand.hpp"
 #include "Server.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 
-void PongCommand::Execute(const Message& message) {
-    const auto& trailing = message.GetTrailing();
-    const auto& parameters = message.GetParameters();
-    if (!trailing.empty()) server_.ReceivePong(message.GetUserId(), trailing.substr(1));
-    else if (!parameters.empty()) server_.ReceivePong(message.GetUserId(), parameters.back());
+void PongCommand::Execute(const CommandContext& context) {
+    const auto request = Protocol::DecodePong(context.message);
+    if (request.token) server_.ReceivePong(context.userId, *request.token);
 }

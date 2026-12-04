@@ -7,7 +7,7 @@ class CapCommand : public ICommand
 {
 public:
     CapCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     CapCommand(const CapCommand&);

@@ -8,12 +8,12 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::Topic(int userId, const std::vector<std::string>& parameters, const std::string& trailing)
+void ChatService::Topic(int userId, const Protocol::TopicRequest& request)
 {
     ChannelRepository& channelDB = mChannels;
 	UserRepository&	   userDB = mUsers;
 
-	if (parameters.size() == 0)
+	if (request.missing)
 	{
 		SendErrorMessageToUser("TOPIC :Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
@@ -27,7 +27,7 @@ void ChatService::Topic(int userId, const std::vector<std::string>& parameters, 
 		return ;
 	}
 
-	std::string channelName = parameters.at(0);
+	std::string channelName = request.channel;
 	int	channelId = channelDB.GetChannelIdByName(channelName);
 
     if (channelId == -1)
@@ -52,7 +52,7 @@ void ChatService::Topic(int userId, const std::vector<std::string>& parameters, 
 		return ;
 	}
 
-	if (trailing == "")
+	if (request.topic == "")
 	{
 		std::string topic = channelDB.GetChannelTopic(channelId);
 
@@ -75,9 +75,9 @@ void ChatService::Topic(int userId, const std::vector<std::string>& parameters, 
 		return;
 	}
 
-	if (channelDB.GetChannelTopic(channelId) != trailing)
+	if (channelDB.GetChannelTopic(channelId) != request.topic)
 	{
-		channelDB.SetChannelTopic(channelId, trailing, userId);
+		channelDB.SetChannelTopic(channelId, request.topic, userId);
 		AnnounceFormattedToChannel("TOPIC " + channelName + " "
 										+ channelDB.GetChannelTopic(channelId),
 											channelId, userId);

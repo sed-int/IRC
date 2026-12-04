@@ -5,25 +5,12 @@
 #include "UserRepository.hpp"
 #include "ChatService.hpp"
 
-void ChatService::split(const std::string& str, char delimiter, std::vector<std::string>& result)
-{
-	std::string::const_iterator	start = str.begin();
-	std::string::const_iterator	end = str.begin();
-
-	while (end != str.end())
-	{
-		end = std::find(start, str.end(), delimiter);
-		result.push_back(std::string(start, end));
-		start = end + 1;
-	}
-}
-
-void ChatService::Privmsg(int userId, const std::vector<std::string>& parameters, const std::string& trailing)
+void ChatService::Privmsg(int userId, const Protocol::PrivmsgRequest& request)
 {
 	UserRepository&		userDB = mUsers;
 	ChannelRepository&	channelDB = mChannels;
 
-	if (parameters.size() == 0)
+	if (request.missing)
 	{
 		SendErrorMessageToUser(":Not enough parameters", userId,
 									  M_ERR_NEEDMOREPARAMS, userId);
@@ -37,8 +24,7 @@ void ChatService::Privmsg(int userId, const std::vector<std::string>& parameters
 		return;
 	}
 
-	std::vector<std::string> receivers;
-	split(parameters[0], ',', receivers);
+	const auto& receivers = request.targets;
 	if (receivers.size() == 0)
 	{
 		SendErrorMessageToUser(":Not enough parameters", userId,
@@ -53,7 +39,7 @@ void ChatService::Privmsg(int userId, const std::vector<std::string>& parameters
 			continue;
 		}
 		const std::string&	receiver = *it;
-		const std::string&	msg = trailing;
+		const std::string&	msg = request.body;
 		if (receiver[0] == '#')
 		{
 			int channelId = channelDB.GetChannelIdByName(receiver);

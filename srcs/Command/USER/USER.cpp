@@ -1,14 +1,14 @@
 #include "UserCommand.hpp"
 #include "ChatService.hpp"
-#include "Message.hpp"
+#include "CommandParser.hpp"
 #include "Server.hpp"
 
 UserCommand::UserCommand(ChatService& chat, Server& server)
     : mChat(chat), mServer(server) {}
 
-void UserCommand::Execute(const Message& message)
+void UserCommand::Execute(const CommandContext& context)
 {
-    mChat.User(message.GetUserId(), message.GetParameters());
-    if (mChat.IsUserAuthorized(message.GetUserId()))
-        mServer.AuthorizeUser(message.GetUserId());
+    mChat.User(context.userId, Protocol::DecodeUser(context.message));
+    if (mChat.IsUserAuthorized(context.userId))
+        mServer.AuthorizeUser(context.userId);
 }

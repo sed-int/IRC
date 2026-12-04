@@ -7,7 +7,7 @@ class InviteCommand : public ICommand
 {
 public:
     InviteCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     InviteCommand(const InviteCommand&);

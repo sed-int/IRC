@@ -21,7 +21,8 @@
 #include "IEventPoller.hpp"
 #include "MonotonicClock.hpp"
 #include "FixedBufferArray.hpp"
-#include "Message.hpp"
+#include "IMessageParser.hpp"
+#include "CommandContext.hpp"
 #include "Server.hpp"
 #include "UserRepository.hpp"
 
@@ -42,9 +43,9 @@ namespace
 
 Server::Server(int port, UserRepository& users, ChatService& chat,
                CommandDispatcher& commands, OutgoingMessageQueue& output,
-               IEventPoller& poller, const ConnectionConfig& config)
+               IEventPoller& poller, IMessageParser& parser, const ConnectionConfig& config)
     : mUsers(users), mChat(chat), mCommands(commands), mOutput(output),
-      mPoller(poller), mPolicy(config), mServerFd(getServerSocket())
+      mPoller(poller), mParser(parser), mPolicy(config), mServerFd(getServerSocket())
 {
     try
     {
@@ -299,15 +300,15 @@ void	Server::handleRead(int clientFd)
 
 void Server::executeCommand(int userId, std::string message)
 {
-    Message parser;
-    if (!parser.ParseMessage(userId, message)) {
+    const auto parsed = mParser.Parse(message);
+    if (!parsed) {
         Logging::Write(Logging::Level::Warn, "request_rejected", {
             {"user_id", std::to_string(userId)}, {"bytes", std::to_string(message.size())}});
         return;
     }
     const bool authorized = mUsers.IsUserAuthorized(userId);
     Logging::Write(Logging::Level::Info, "request_received", {
-        {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()},
+        {"user_id", std::to_string(userId)}, {"command", parsed->GetCommand()},
         {"bytes", std::to_string(message.size())}});
     const int fd = mUsers.GetSocketIdByUserId(userId);
     const auto now = MonotonicMilliseconds();
@@ -318,9 +319,9 @@ void Server::executeCommand(int userId, std::string message)
         return;
     }
     mPolicy.Activity(fd, now);
-    if (!mCommands.Dispatch(parser))
+    if (!mCommands.Dispatch(CommandContext{userId, *parsed}))
         Logging::Write(Logging::Level::Warn, "unknown_command", {
-            {"user_id", std::to_string(userId)}, {"command", parser.GetCommand()}});
+            {"user_id", std::to_string(userId)}, {"command", parsed->GetCommand()}});
     if (!authorized && mUsers.IsUserAuthorized(userId))
         Logging::Write(Logging::Level::Info, "auth_completed", {{"user_id", std::to_string(userId)}});
 }

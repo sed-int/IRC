@@ -304,7 +304,7 @@ KICK #general bob :Please follow the rules
 
 ## 명령 실행 흐름
 
-서버 시작 시 [main.cpp](srcs/main.cpp)에서 Repository, MessageSender, ChatService와 명령 객체를 생성하고 의존성을 연결합니다. `commands.Register("JOIN", join)`처럼 명령 이름과 객체를 등록한 뒤 `server.RunServer()`로 이벤트 루프를 시작합니다. 등록 시에는 명령을 실행하지 않습니다.
+서버 시작 시 [main.cpp](srcs/main.cpp)에서 Repository, MessageSender, ChatService, IrcMessageParser와 명령 객체를 생성하고 의존성을 연결합니다. `commands.Register("JOIN", join)`처럼 명령 이름과 객체를 등록한 뒤 `server.RunServer()`로 이벤트 루프를 시작합니다. 등록 시에는 명령을 실행하지 않습니다.
 
 클라이언트가 `JOIN #general\r\n`을 보내면 다음 순서로 처리됩니다.
 
@@ -312,15 +312,15 @@ KICK #general bob :Please follow the rules
 Server::waitEvent()                  읽기 이벤트 수신
   → Server::handleRead()             소켓 데이터를 버퍼에 누적하고 CRLF 단위로 분리
   → Server::executeCommand()         소켓에 연결된 사용자 ID와 메시지 전달
-  → Message::ParseMessage()          명령 이름·인자·trailing 파싱
-  → CommandDispatcher::Dispatch()    "JOIN"에 등록된 ICommand 객체 조회
-  → JoinCommand::Execute()           가상 함수 호출로 명령 실행
+  → IMessageParser::Parse()          명령 이름·인자·trailing을 소유 값 Message로 파싱
+  → CommandDispatcher::Dispatch()    사용자 ID와 Message를 담은 CommandContext 전달
+  → JoinCommand::Execute()           Protocol::DecodeJoin()으로 JoinRequest 생성
   → ChatService::Join()              입장 조건 확인, 채널 참여 및 알림 처리
 ```
 
-**명령 객체를 실제 호출하는 지점은 [CommandDispatcher.cpp](srcs/Command/CommandDispatcher.cpp)의 `it->second->Execute(message)`입니다.** `ICommand*`가 가리키는 객체에 따라 `JoinCommand`, `PrivmsgCommand` 등의 `Execute()`가 호출됩니다. 등록되지 않은 명령은 `Dispatch()`가 `false`를 반환하며, 현재 서버는 별도의 오류 응답을 보내지 않습니다.
+**명령 객체를 실제 호출하는 지점은 [CommandDispatcher.cpp](srcs/Command/CommandDispatcher.cpp)의 `it->second->Execute(context)`입니다.** `ICommand*`가 가리키는 객체에 따라 `JoinCommand`, `PrivmsgCommand` 등의 `Execute()`가 호출됩니다. 등록되지 않은 명령은 `Dispatch()`가 `false`를 반환하며, 현재 서버는 별도의 오류 응답을 보내지 않습니다.
 
-[JoinCommand](srcs/Command/JOIN/JOIN.cpp)는 메시지에서 사용자 ID와 인자를 꺼내 `ChatService`에 전달합니다. 서비스는 주입받은 `UserRepository`와 `ChannelRepository`로 상태를 조회·변경하고, `MessageSender`로 응답을 보냅니다.
+[JoinCommand](srcs/Command/JOIN/JOIN.cpp)는 서버가 확인한 사용자 ID와 해석된 `JoinRequest`를 `ChatService`에 전달합니다. 메시지의 prefix는 사용자 신원으로 사용하지 않습니다. 서비스는 주입받은 `UserRepository`와 `ChannelRepository`로 상태를 조회·변경하고, `MessageSender`로 응답을 보냅니다.
 
 ```text
 ChatService
@@ -331,7 +331,11 @@ ChatService
   → Server::handleWrite()            소켓에 실제 전송, 남은 데이터는 버퍼에 유지
 ```
 
-`MessageSender`의 성공은 송신 큐에 추가됐다는 의미이며, 실제 전송은 이벤트 루프에서 수행합니다. 현재 공통 메시지 파싱은 [Message::ParseMessage()](srcs/Server/Message/Message.cpp)가, `JOIN`의 채널 목록 분리나 `MODE`의 옵션 해석 같은 명령별 인자 처리는 `ChatService`가 담당합니다.
+`MessageSender`의 성공은 송신 큐에 추가됐다는 의미이며, 실제 전송은 이벤트 루프에서 수행합니다. 공통 메시지 파싱은 [IrcMessageParser](srcs/Protocol/IrcMessageParser.cpp)가, 명령별 인자 해석은 [CommandParser](srcs/Protocol/CommandParser.cpp)와 [ModeParser](srcs/Protocol/ModeParser.cpp)가 담당합니다. 파서는 저장소 조회나 응답 전송을 하지 않습니다. `ChatService`는 요청에 담긴 진단 정보를 기존 순서대로 확인하고, 권한·채널 상태 검사와 상태 변경을 수행합니다.
+
+새 명령을 추가할 때는 필요한 요청 타입과 순수 해석 함수를 정의하고, 해당 `ICommand` 구현을 디스패처에 등록합니다. 공통 IRC 문법을 확장하지 않는 한 `IrcMessageParser`를 수정할 필요가 없습니다. `MODE`는 순서 있는 `ModeOperation` 목록을 사용하며, 범용 AST나 방문자 프레임워크는 사용하지 않습니다. 현재 지원하는 단일 부호 문법을 유지하므로 `+ik`는 지원하지만 `+i-k`는 지원하지 않습니다.
+
+`Message`는 문자열을 소유하며 복사·이동할 수 있습니다. `CommandContext`의 메시지 참조는 동기 명령 실행 동안만 유효합니다. trailing의 선행 `:`와 후행 공백을 보존하며, 빈 trailing(`:`)과 trailing 없음은 구분합니다.
 
 ## 프로젝트 구조
 
@@ -342,9 +346,9 @@ srcs/
   Repository/                공개 인터페이스 뒤에 숨긴 메모리 저장소 구현체
   Service/                   ChatService의 IRC 동작 규칙·상태 변경·응답 생성
   Command/                   CommandDispatcher와 명령별 ICommand 구현체
+  Protocol/                  IRC 한 줄 파서와 명령별 요청 해석 함수
   Server/                    소켓, 공통 이벤트 루프, 인증 만료, 송신 큐 및 SocketMessageSender
     Poller/                  Linux epoll / macOS·FreeBSD kqueue 구현
-    Message/                 IRC 메시지 데이터와 공통 파싱 로직
 third_party/spdlog/           고정 버전 로깅 라이브러리와 라이선스
 third_party/tomlplusplus/     고정 버전 TOML 파서와 라이선스
 ircserv.example.toml          연결 정책·로깅·실행 설정 예제
@@ -368,7 +372,7 @@ documents/                   과제 명세 및 평가 문서
 - [ ] 시간 타입 정리 — 인증 만료 계산에 `std::chrono`의 단조 시계와 시간·기간 타입 적용
 - [ ] 인터페이스 명확화 — `override`, `= delete`, `nullptr`로 재정의·복사·널 포인터 의도 표현
 - [ ] 조회 결과 표현 개선 — 필요한 Repository 조회에서 `-1`·빈 문자열 대신 `std::optional` 도입 검토
-- [ ] 파서 계층 분리 및 추상화 — IRC 메시지 파싱과 명령별 인자 해석의 책임 정리
+- [x] 파서 계층 분리 및 추상화 — 주입 가능한 IRC 파서, 명령별 요청 타입과 순수 해석 함수 ([설계](docs/superpowers/specs/2026-12-03-parser-abstraction-design.md), 완료: 2026-12-04)
 - [x] Linux epoll 지원 — 소켓 이벤트 인터페이스 및 kqueue/epoll 구현 분리 (완료: 2026-12-02)
 - [ ] 채널 영속화 — 채널 설정·토픽 등 재시작 후 복원할 데이터와 저장 방식 정의
 - [x] 컨테이너 이미지 제공 — Linux Dockerfile 및 실행 가이드 추가 (완료: 2026-12-02)
