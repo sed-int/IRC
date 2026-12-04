@@ -51,6 +51,17 @@ PRIVMSG #general :Hello everyone!
 
 `CAP`에는 기본 응답만 제공하며, `NOTICE`와 사용자 모드 변경은 구현되어 있지 않습니다.
 
+## IRC 명령어 빠른 참조
+
+[지원 명령어·예시·현재 제약](docs/irc-commands.md)은 터미널에서도 확인할 수 있습니다.
+
+```sh
+make irc-help
+# FreeBSD에서는 gmake irc-help
+```
+
+빌드나 서버 실행 없이 문서를 출력합니다. 서버 실행 옵션은 `./ircserv --help`, 빌드·Docker 명령은 `make help`로 확인합니다.
+
 ## 빌드 방법
 
 ### 요구 환경
