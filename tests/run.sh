@@ -25,8 +25,10 @@ $compiler $flags $includes tests/core_test.cpp $repositories \
     srcs/Service/MessageSender.cpp srcs/Service/ChatService.cpp "$logger" -o "$build_dir/core"
 "$build_dir/core"
 $compiler $flags -Iincludes tests/dispatcher_test.cpp srcs/Command/CommandDispatcher.cpp \
-    srcs/Server/Message/Message.cpp -o "$build_dir/dispatcher"
+    srcs/Protocol/IrcMessageParser.cpp -o "$build_dir/dispatcher"
 "$build_dir/dispatcher"
+$compiler $flags -Iincludes tests/parser_test.cpp srcs/Protocol/IrcMessageParser.cpp -o "$build_dir/parser"
+"$build_dir/parser"
 $compiler $flags $includes tests/sender_test.cpp $repositories srcs/Service/MessageSender.cpp \
     srcs/Server/SocketMessageSender.cpp srcs/Server/OutgoingMessageQueue.cpp "$logger" -o "$build_dir/sender"
 "$build_dir/sender"

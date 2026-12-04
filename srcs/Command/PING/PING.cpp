@@ -5,10 +5,10 @@
 PingCommand::PingCommand(ChatService& chat)
     : mChat(chat) {}
 
-void PingCommand::Execute(const Message& message)
+void PingCommand::Execute(const CommandContext& context)
 {
-    auto parameters = message.GetParameters();
-    if (parameters.empty() && !message.GetTrailing().empty())
-        parameters.push_back(message.GetTrailing().substr(1));
-    mChat.Ping(message.GetUserId(), parameters);
+    auto parameters = context.message.GetParameters();
+    if (parameters.empty() && !context.message.GetTrailing().empty())
+        parameters.push_back(context.message.GetTrailing().substr(1));
+    mChat.Ping(context.userId, parameters);
 }

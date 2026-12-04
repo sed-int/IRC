@@ -5,7 +5,7 @@
 TopicCommand::TopicCommand(ChatService& chat)
     : mChat(chat) {}
 
-void TopicCommand::Execute(const Message& message)
+void TopicCommand::Execute(const CommandContext& context)
 {
-    mChat.Topic(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Topic(context.userId, context.message.GetParameters(), context.message.GetTrailing());
 }

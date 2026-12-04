@@ -21,13 +21,14 @@ class ChatService;
 class CommandDispatcher;
 class OutgoingMessageQueue;
 class IEventPoller;
+class IMessageParser;
 
 class Server
 {
 	public:
 		Server(int port, UserRepository& users, ChatService& chat,
                    CommandDispatcher& commands, OutgoingMessageQueue& output,
-                   IEventPoller& poller, const ConnectionConfig& config = ConnectionConfig{});
+                   IEventPoller& poller, IMessageParser& parser, const ConnectionConfig& config = ConnectionConfig{});
 		~Server(void);
 		void			RunServer(const volatile sig_atomic_t& stopRequested);
 		void			CloseClientConnection(int clientFd, const char* reason = "closed");
@@ -59,6 +60,7 @@ class Server
 		CommandDispatcher& mCommands;
 		OutgoingMessageQueue& mOutput;
 		IEventPoller& mPoller;
+        IMessageParser& mParser;
         ConnectionPolicy mPolicy;
 
 		int								mServerFd;

@@ -7,7 +7,7 @@ class PrivmsgCommand : public ICommand
 {
 public:
     PrivmsgCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     PrivmsgCommand(const PrivmsgCommand&);

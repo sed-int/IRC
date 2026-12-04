@@ -6,9 +6,9 @@
 NickCommand::NickCommand(ChatService& chat, Server& server)
     : mChat(chat), mServer(server) {}
 
-void NickCommand::Execute(const Message& message)
+void NickCommand::Execute(const CommandContext& context)
 {
-    mChat.Nick(message.GetUserId(), message.GetParameters());
-    if (mChat.IsUserAuthorized(message.GetUserId()))
-        mServer.AuthorizeUser(message.GetUserId());
+    mChat.Nick(context.userId, context.message.GetParameters());
+    if (mChat.IsUserAuthorized(context.userId))
+        mServer.AuthorizeUser(context.userId);
 }

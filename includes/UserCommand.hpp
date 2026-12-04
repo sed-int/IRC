@@ -8,7 +8,7 @@ class UserCommand : public ICommand
 {
 public:
     UserCommand(ChatService& chat, Server& server);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     Server& mServer;

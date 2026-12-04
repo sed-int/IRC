@@ -7,7 +7,7 @@ class ModeCommand : public ICommand
 {
 public:
     ModeCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     ModeCommand(const ModeCommand&);

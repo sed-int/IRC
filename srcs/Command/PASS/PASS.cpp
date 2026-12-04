@@ -6,11 +6,11 @@
 PassCommand::PassCommand(ChatService& chat, Server& server)
     : mChat(chat), mServer(server) {}
 
-void PassCommand::Execute(const Message& message)
+void PassCommand::Execute(const CommandContext& context)
 {
-    const auto result = mChat.Pass(message.GetUserId(), message.GetParameters(), mServer.GetServerPassword());
+    const auto result = mChat.Pass(context.userId, context.message.GetParameters(), mServer.GetServerPassword());
     if (result == ChatService::PassResult::WrongPassword)
-        mServer.RecordPassFailure(message.GetUserId());
-    if (mChat.IsUserAuthorized(message.GetUserId()))
-        mServer.AuthorizeUser(message.GetUserId());
+        mServer.RecordPassFailure(context.userId);
+    if (mChat.IsUserAuthorized(context.userId))
+        mServer.AuthorizeUser(context.userId);
 }

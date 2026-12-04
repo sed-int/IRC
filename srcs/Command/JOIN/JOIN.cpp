@@ -5,7 +5,7 @@
 JoinCommand::JoinCommand(ChatService& chat)
     : mChat(chat) {}
 
-void JoinCommand::Execute(const Message& message)
+void JoinCommand::Execute(const CommandContext& context)
 {
-    mChat.Join(message.GetUserId(), message.GetParameters());
+    mChat.Join(context.userId, context.message.GetParameters());
 }

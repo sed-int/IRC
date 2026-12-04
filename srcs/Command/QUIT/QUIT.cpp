@@ -6,8 +6,8 @@
 QuitCommand::QuitCommand(ChatService& chat, Server& server)
     : mChat(chat), mServer(server) {}
 
-void QuitCommand::Execute(const Message& message)
+void QuitCommand::Execute(const CommandContext& context)
 {
-    mChat.SendQuit(message.GetUserId(), message.GetTrailing());
-    mServer.DisconnectUser(message.GetUserId());
+    mChat.SendQuit(context.userId, context.message.GetTrailing());
+    mServer.DisconnectUser(context.userId);
 }

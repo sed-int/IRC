@@ -5,7 +5,7 @@
 KickCommand::KickCommand(ChatService& chat)
     : mChat(chat) {}
 
-void KickCommand::Execute(const Message& message)
+void KickCommand::Execute(const CommandContext& context)
 {
-    mChat.Kick(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Kick(context.userId, context.message.GetParameters(), context.message.GetTrailing());
 }

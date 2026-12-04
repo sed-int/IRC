@@ -5,7 +5,7 @@
 ModeCommand::ModeCommand(ChatService& chat)
     : mChat(chat) {}
 
-void ModeCommand::Execute(const Message& message)
+void ModeCommand::Execute(const CommandContext& context)
 {
-    mChat.Mode(message.GetUserId(), message.GetParameters());
+    mChat.Mode(context.userId, context.message.GetParameters());
 }

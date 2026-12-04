@@ -11,7 +11,7 @@
 #include "CommandDispatcher.hpp"
 #include "ICommand.hpp"
 #include "IEventPoller.hpp"
-#include "Message.hpp"
+#include "IrcMessageParser.hpp"
 #include "OutgoingMessageQueue.hpp"
 #include "RepositoryFactory.hpp"
 #include "Server.hpp"
@@ -55,13 +55,28 @@ public:
 class ObserveFinalCommand : public ICommand
 {
 public:
-    int calls;
-    ObserveFinalCommand() : calls(0) {}
-    virtual void Execute(const Message& message)
+    int calls = 0;
+    UserRepository& users;
+    int& socketFd;
+    ObserveFinalCommand(UserRepository& repository, int& fd) : users(repository), socketFd(fd) {}
+    virtual void Execute(const CommandContext& context)
     {
-        assert(message.GetParameters().size() == 1);
-        assert(message.GetParameters()[0] == "final");
+        assert(context.userId == users.GetUserIdBySocketId(socketFd));
+        assert(context.message.GetPrefix() == "spoofed");
+        assert(context.message.GetParameters().size() == 1);
+        assert(context.message.GetParameters()[0] == "final");
         ++calls;
+    }
+};
+
+// A rejected line must not dispatch; accepted syntax comes from the injected parser.
+class RewritingParser : public IMessageParser
+{
+public:
+    std::optional<Message> Parse(std::string_view line) const override {
+        if (line == "drop") return std::nullopt;
+        assert(line == "opaque");
+        return IrcMessageParser{}.Parse(":spoofed PING final");
     }
 };
 
@@ -94,7 +109,8 @@ void testListenerFailure(bool error, bool invalid)
     SocketMessageSender sender(*users, output);
     ChatService chat(*users, *channels, sender);
     CommandDispatcher commands;
-    Server server(0, *users, chat, commands, output, poller);
+    IrcMessageParser parser;
+    Server server(0, *users, chat, commands, output, poller, parser);
     bool caught = false;
     try { server.RunServer(stop); }
     catch (const std::exception& failure) {
@@ -126,9 +142,10 @@ int main()
     SocketMessageSender sender(*users, output);
     ChatService chat(*users, *channels, sender);
     CommandDispatcher commands;
-    ObserveFinalCommand command;
+    ObserveFinalCommand command(*users, poller.client);
     commands.Register("PING", command);
-    Server server(0, *users, chat, commands, output, poller);
+    RewritingParser parser;
+    Server server(0, *users, chat, commands, output, poller, parser);
     struct sockaddr_in address;
     socklen_t size = sizeof(address);
     assert(getsockname(poller.listener, reinterpret_cast<struct sockaddr*>(&address), &size) == 0);
@@ -136,7 +153,7 @@ int main()
     const int client = socket(AF_INET, SOCK_STREAM, 0);
     assert(client >= 0);
     assert(connect(client, reinterpret_cast<struct sockaddr*>(&address), size) == 0);
-    assert(write(client, "PING final\r\n", 12) == 12);
+    assert(write(client, "drop\r\nopaque\r\n", 14) == 14);
     assert(shutdown(client, SHUT_WR) == 0);
     server.RunServer(stop);
     char byte;

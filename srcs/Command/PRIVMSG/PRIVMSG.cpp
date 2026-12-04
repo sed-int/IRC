@@ -5,7 +5,7 @@
 PrivmsgCommand::PrivmsgCommand(ChatService& chat)
     : mChat(chat) {}
 
-void PrivmsgCommand::Execute(const Message& message)
+void PrivmsgCommand::Execute(const CommandContext& context)
 {
-    mChat.Privmsg(message.GetUserId(), message.GetParameters(), message.GetTrailing());
+    mChat.Privmsg(context.userId, context.message.GetParameters(), context.message.GetTrailing());
 }

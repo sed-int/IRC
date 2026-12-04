@@ -7,7 +7,7 @@ class KickCommand : public ICommand
 {
 public:
     KickCommand(ChatService& chat);
-    virtual void Execute(const Message& message);
+    virtual void Execute(const CommandContext& context);
 private:
     ChatService& mChat;
     KickCommand(const KickCommand&);
