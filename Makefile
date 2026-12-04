@@ -167,7 +167,7 @@ test-poller:
 print-poller-source:
 	@echo $(POLLER_SRC)
 
-.PHONY: docker-build docker-run docker-stop docker-logs help
+.PHONY: docker-build docker-run docker-stop docker-logs help irc-help
 docker-build:
 	$(DOCKER) build --build-arg IRC_REVISION="$(if $(REVISION),$(REVISION),$(shell $(PYTHON) scripts/generate_build_info.py --print-revision))" \
 		--build-arg IRC_VERSION="$(VERSION)" --build-arg SOURCE_DATE_EPOCH -t "$(DOCKER_IMAGE)" .
@@ -185,6 +185,9 @@ docker-stop:
 docker-logs:
 	$(DOCKER) logs "$(DOCKER_CONTAINER)"
 
+irc-help:
+	@cat docs/irc-commands.md
+
 help:
 	@printf '%s\n' \
 		'make [all]       Build for the current OS (epoll or kqueue)' \
@@ -193,6 +196,7 @@ help:
 		'make re          Clean and rebuild' \
 		'make test        Run unit and TCP integration tests' \
 		'make test-poller Run socket event contract tests' \
+		'make irc-help    Show supported IRC commands and examples' \
 		'make docker-build Build the Linux image' \
 		'IRC_PASSWORD=secret make docker-run  Start an existing image in the background' \
 		'make docker-logs Show container logs' \
