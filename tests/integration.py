@@ -95,6 +95,59 @@ class ServerTests(unittest.TestCase):
             client.register(nick)
         return client
 
+    def test_lf_registration_and_capability_reply(self):
+        client = self.client()
+        client.socket.sendall(b'PASS secret\nNICK bob\nUSER bob host localhost\nCAP LS\n')
+        client.expect(' 001 bob ')
+        client.expect('CAP * LS :None')
+        client.socket.sendall(b'PING :lf-token\n')
+        self.assertTrue(client.expect('PONG').endswith(b' lf-token'))
+
+    def test_mixed_line_endings_preserve_command_payloads(self):
+        self.alice.socket.sendall(b'PING :first\nPING :second\r\nPING :third  \n')
+        for token in (b'first', b'second', b'third  '):
+            self.assertTrue(self.alice.expect('PONG').endswith(b' ' + token))
+        bob = self.client('bob')
+        # Only the CR belonging to CRLF is removed; other CRs remain invalid output.
+        self.alice.socket.sendall(b'PRIVMSG bob :keep\rcarriage\n'
+                                 b'PRIVMSG bob :extra-cr\r\r\n'
+                                 b'PRIVMSG bob :valid  \n')
+        self.assertTrue(bob.expect('PRIVMSG bob :valid').endswith(b':valid  '))
+        self.assertFalse(any(b'carriage' in line or b'extra-cr' in line
+                             for line in bob.observed))
+
+    def test_fragmented_lines_wait_for_lf(self):
+        for ending in (b'\n', b'\r\n'):
+            with self.subTest(ending=ending):
+                self.alice.socket.sendall(b'PING :frag')
+                self.assertFalse(select.select([self.alice.socket], [], [], 0.1)[0])
+                self.alice.socket.sendall(b'mented' + ending[:-1])
+                self.assertFalse(select.select([self.alice.socket], [], [], 0.1)[0])
+                self.alice.socket.sendall(ending[-1:] + b'PING :next\n')
+                self.assertTrue(self.alice.expect('PONG').endswith(b' fragmented'))
+                self.assertTrue(self.alice.expect('PONG').endswith(b' next'))
+
+    def test_blank_lines_and_lf_quit_do_not_dispatch_later_commands(self):
+        bob = self.client('bob')
+        bob.socket.sendall(b'\n\r\nPING :after-blanks\n')
+        self.assertTrue(bob.expect('PONG').endswith(b' after-blanks'))
+        bob.socket.sendall(b'QUIT :bye\nPRIVMSG alice :must-not-arrive\r\n')
+        self.assertEqual(bob.socket.recv(4096), b'')
+        self.alice.send('PING barrier')
+        self.alice.expect('PONG')
+        self.assertFalse(any(b'must-not-arrive' in line for line in self.alice.observed))
+
+    def test_line_length_limit_excludes_either_terminator(self):
+        for index, ending in enumerate((b'\n', b'\r\n')):
+            with self.subTest(ending=ending):
+                client = self.client('limit' + str(index))
+                # Preserve the existing 512-byte payload limit for both endings.
+                token = b'x' * 506
+                client.socket.sendall(b'PING :' + token + ending)
+                self.assertTrue(client.expect('PONG').endswith(b' ' + token))
+                client.socket.sendall(b'PING :' + token + b'x' + ending)
+                self.assertEqual(client.socket.recv(4096), b'')
+
     def test_registration_and_ping(self):
         client = self.client()
         client.send('PASS wrong')

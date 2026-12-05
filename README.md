@@ -23,7 +23,7 @@ I/O 멀티플렉싱은 여러 소켓의 입출력 준비 상태를 함께 기다
 
 IRC는 서버를 통해 실시간으로 텍스트 메시지를 주고받는 응용 계층 프로토콜입니다. 사용자는 닉네임으로 식별되며, `#general` 같은 채널에 모여 대화하거나 특정 닉네임으로 개인 메시지를 보냅니다.
 
-클라이언트는 TCP 연결 위에서 텍스트 명령을 전송합니다. 각 메시지는 `\r\n`(CRLF)으로 끝나며, 공백을 포함하는 마지막 인자는 `:`로 시작합니다.
+클라이언트는 TCP 연결 위에서 텍스트 명령을 전송합니다. 표준 메시지는 `\r\n`(CRLF)으로 끝나며, 이 서버는 직접 입력하는 클라이언트를 위해 `\n`(LF)도 받습니다. 서버 응답은 CRLF를 유지합니다. 공백을 포함하는 마지막 인자는 `:`로 시작합니다.
 
 ```text
 PRIVMSG #general :Hello everyone!
@@ -276,7 +276,7 @@ IRC 클라이언트의 서버 연결 설정에 다음 값을 입력합니다.
 /quit
 ```
 
-위 `/` 명령은 클라이언트 입력 형식입니다. 서버에 TCP로 직접 명령을 보낼 때는 `/` 없이 다음과 같은 IRC 메시지를 사용하고, **각 줄 끝에 CRLF를 붙여야 합니다**.
+위 `/` 명령은 클라이언트 입력 형식입니다. 서버에 TCP로 직접 명령을 보낼 때는 `/` 없이 다음과 같은 IRC 메시지를 사용하고, **각 줄 끝에 CRLF 또는 LF를 붙입니다**. `nc localhost 6667`로 접속한 뒤 아래 명령을 한 줄씩 입력하고 Enter를 누르면 됩니다.
 
 ```text
 PASS secret
@@ -321,7 +321,7 @@ KICK #general bob :Please follow the rules
 
 ```text
 Server::waitEvent()                  읽기 이벤트 수신
-  → Server::handleRead()             소켓 데이터를 버퍼에 누적하고 CRLF 단위로 분리
+  → Server::handleRead()             소켓 데이터를 버퍼에 누적하고 LF/CRLF 단위로 분리
   → Server::executeCommand()         소켓에 연결된 사용자 ID와 메시지 전달
   → IMessageParser::Parse()          명령 이름·인자·trailing을 소유 값 Message로 파싱
   → CommandDispatcher::Dispatch()    사용자 ID와 Message를 담은 CommandContext 전달
