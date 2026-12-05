@@ -273,21 +273,24 @@ void	Server::handleRead(int clientFd)
 		mReadBuffers[clientFd].append(mReadSocketBuffers[clientFd].buffer, bytes_read);
 
 
-		size_t	end_of_msg = mReadBuffers[clientFd].find("\r\n");
+		size_t	end_of_msg = mReadBuffers[clientFd].find("\n");
 		while (end_of_msg != std::string::npos)
 		{
-			if (end_of_msg > M_IRC_MAX_MESSAGE_LENGTH)
+			size_t messageLength = end_of_msg;
+			if (messageLength > 0 && mReadBuffers[clientFd][messageLength - 1] == '\r')
+				--messageLength;
+			if (messageLength > M_IRC_MAX_MESSAGE_LENGTH)
 			{
                 Logging::Write(Logging::Level::Warn, "request_too_long", {
-                    {"fd", std::to_string(clientFd)}, {"bytes", std::to_string(end_of_msg)}});
+                    {"fd", std::to_string(clientFd)}, {"bytes", std::to_string(messageLength)}});
                 CloseClientConnection(clientFd, "request_too_long");
 				return ;
 			}
-			std::string message = mReadBuffers[clientFd].substr(0, end_of_msg);
-			mReadBuffers[clientFd].erase(0, end_of_msg + 2);
+			std::string message = mReadBuffers[clientFd].substr(0, messageLength);
+			mReadBuffers[clientFd].erase(0, end_of_msg + 1);
 			executeCommand(userDB.GetUserIdBySocketId(clientFd), message);
             if (mClientFds.count(clientFd) == 0 || mPolicy.IsClosing(clientFd)) return;
-			end_of_msg = mReadBuffers[clientFd].find("\r\n");
+			end_of_msg = mReadBuffers[clientFd].find("\n");
 		}
 	}
 	else if (bytes_read == 0 || (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR))
